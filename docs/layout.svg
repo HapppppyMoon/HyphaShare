@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 790 575" font-family="-apple-system, Segoe UI, Noto Sans KR, sans-serif">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#ff6b3d"/>
+    </marker>
+  </defs>
+  <rect width="790" height="575" rx="16" fill="#f6f6f3"/>
+  <!-- desktop: 3 monitors, top-left slot empty -->
+  <g fill="#fff" stroke="#1f2933" stroke-width="4">
+    <rect x="150" y="235" width="240" height="135" rx="8"/>
+    <rect x="400" y="235" width="240" height="135" rx="8"/>
+    <rect x="400" y="90" width="240" height="135" rx="8"/>
+  </g>
+  <!-- laptops -->
+  <rect x="100" y="50" width="170" height="106" rx="8" fill="#fff" stroke="#2e86ab" stroke-width="4"/>
+  <rect x="300" y="465" width="150" height="94" rx="8" fill="#fff" stroke="#3bb273" stroke-width="4"/>
+  <g font-size="17" font-weight="700" fill="#1f2933" text-anchor="middle">
+    <text x="270" y="297">Monitor 2</text>
+    <text x="520" y="297">Monitor 1</text>
+    <text x="520" y="152">Monitor 3</text>
+    <text x="185" y="100">Laptop 2</text>
+    <text x="375" y="511">Laptop 1</text>
+  </g>
+  <g font-size="12" fill="#52606d" text-anchor="middle">
+    <text x="270" y="317">Ubuntu · 1920×1080</text>
+    <text x="520" y="317">Ubuntu · 1920×1080</text>
+    <text x="520" y="172">Ubuntu · 1920×1080</text>
+    <text x="185" y="120">Windows ARM · 2560×1600</text>
+    <text x="375" y="531">Windows x64 · 1920×1200</text>
+  </g>
+  <!-- crossings -->
+  <g stroke="#ff6b3d" stroke-width="4" marker-start="url(#a)" marker-end="url(#a)">
+    <line x1="200" y1="170" x2="200" y2="222"/>
+    <line x1="284" y1="115" x2="386" y2="115"/>
+    <line x1="345" y1="384" x2="345" y2="452"/>
+    <line x1="425" y1="384" x2="425" y2="452"/>
+  </g>
+  <g font-size="13" fill="#1f2933">
+    <text x="20" y="34" font-weight="700">Laptop 2: up from Monitor 2 and left from Monitor 3, both at once</text>
+    <text x="490" y="505">Laptop 1: down from Monitor 2</text>
+    <text x="490" y="523">or Monitor 1, even where it</text>
+    <text x="490" y="541">only half overlaps</text>
+  </g>
+</svg>

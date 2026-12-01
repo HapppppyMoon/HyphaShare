@@ -1,0 +1,309 @@
+//! The single loop that owns cursor focus: decides when the cursor leaves this device,
+//! tracks it on remote devices, and applies what peers send us.
+use crate::config::Shared;
+use crate::layout::{self, Layout, Mon};
+use crate::net::Net;
+use crate::platform::Platform;
+use crate::proto::{Ev, Msg};
+use crossbeam_channel::{Receiver, Sender};
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+struct Focus {
+    dev: String,
+    pos: (i32, i32),
+}
+
+pub struct Core {
+    sh: Arc<Shared>,
+    net: Arc<Net>,
+    plat: Arc<dyn Platform>,
+    clip: Sender<crate::clip::Cmd>,
+    focus: Option<Focus>,
+    /// where the cursor left this device, used if the remote vanishes
+    home: (i32, i32),
+    keys: HashSet<u16>,
+    buttons: HashSet<u8>,
+    /// last time a peer moved our cursor; our own replayed moves must not look like edge pushes
+    injected: Instant,
+    /// one log line per cursor hand-over saying where keys go (diagnostics)
+    key_logged: bool,
+}
+
+/// The .deb replaces the program file while the old one keeps running. When that happens,
+/// start the new version in place, so installing a .deb is all a reinstall takes.
+#[cfg(target_os = "linux")]
+fn restart_if_updated() {
+    use std::os::unix::process::CommandExt;
+    let Ok(target) = std::fs::read_link("/proc/self/exe") else { return };
+    let Some(path) = target.to_str().and_then(|p| p.strip_suffix(" (deleted)")) else { return };
+    if std::path::Path::new(path).exists() {
+        crate::log!("new version installed, restarting");
+        // a new process, not exec: the tray icon is keyed by process id, and reusing the
+        // same id leaves a duplicate icon behind. The child waits for our ports to free up.
+        let r = std::process::Command::new(path).args(std::env::args_os().skip(1)).env("HYPHASHARE_RESTART", "1").process_group(0).spawn();
+        match r {
+            Ok(_) => std::process::exit(0),
+            Err(e) => crate::log!("restart failed: {e}"),
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn restart_if_updated() {} // the Windows installer stops and restarts the program itself
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64
+}
+
+impl Core {
+    pub fn new(sh: Arc<Shared>, net: Arc<Net>, plat: Arc<dyn Platform>, clip: Sender<crate::clip::Cmd>) -> Core {
+        Core { sh, net, plat, clip, focus: None, home: (0, 0), keys: HashSet::new(), buttons: HashSet::new(), injected: Instant::now(), key_logged: false }
+    }
+
+    pub fn run(mut self, rx: Receiver<Ev>) {
+        while let Ok(ev) = rx.recv() {
+            self.handle(ev);
+        }
+    }
+
+    fn mons_of(&self, dev: &str) -> Vec<Mon> {
+        if dev == self.sh.me {
+            return self.sh.my_mons.lock().unwrap().clone();
+        }
+        self.sh.online.lock().unwrap().get(dev).map(|o| o.mons.clone()).unwrap_or_default()
+    }
+
+    /// Where does leaving `mon` of `dev` through `side` at `p` go?
+    fn route(&self, dev: &str, mon: &Mon, side: layout::Side, p: (i32, i32)) -> Option<(String, (i32, i32))> {
+        let me = self.sh.me.clone();
+        let mut all: Vec<(String, Vec<Mon>)> = vec![(me, self.sh.my_mons.lock().unwrap().clone())];
+        all.extend(self.sh.online.lock().unwrap().iter().map(|(k, o)| (k.clone(), o.mons.clone())));
+        let devs: Vec<(&str, &[Mon])> = all.iter().map(|(k, m)| (k.as_str(), m.as_slice())).collect();
+        let lay = self.sh.cfg.lock().unwrap().layout.clone();
+        layout::route(&devs, &lay, dev, mon, side, p)
+    }
+
+    fn release_remote(&mut self) {
+        if let Some(f) = &self.focus {
+            for k in self.keys.drain() {
+                self.net.send(&f.dev, Msg::Key { hid: k, down: false });
+            }
+            for b in self.buttons.drain() {
+                self.net.send(&f.dev, Msg::Button { b, down: false });
+            }
+        }
+    }
+
+    fn go(&mut self, dev: String, p: (i32, i32)) {
+        if self.focus.as_ref().map(|f| &f.dev) != Some(&dev) {
+            self.key_logged = false;
+        }
+        if dev == self.sh.me {
+            self.release_remote();
+            if self.focus.take().is_some() {
+                self.plat.ungrab(p);
+            } else {
+                self.plat.warp(p); // jump across a dead zone between this device's own monitors
+            }
+            return;
+        }
+        if self.focus.as_ref().is_some_and(|f| f.dev != dev) {
+            self.release_remote();
+        }
+        if self.focus.is_none() {
+            let mons = self.mons_of(&self.sh.me);
+            let park = layout::nearest(&mons, self.home).map(|i| mons[i].center()).unwrap_or(self.home);
+            if !self.plat.grab(park) {
+                return; // another app holds the mouse; stay here rather than lose the cursor
+            }
+        }
+        self.net.send(&dev, Msg::Move { x: p.0, y: p.1 });
+        self.focus = Some(Focus { dev, pos: p });
+    }
+
+    fn handle(&mut self, ev: Ev) {
+        match ev {
+            Ev::LocalMotion { pos, d, held } => {
+                // dragging (a screenshot selection, a window) must stay where it is
+                if held || self.focus.is_some() || self.injected.elapsed() < Duration::from_millis(300) {
+                    return;
+                }
+                let mons = self.mons_of(&self.sh.me);
+                let Some(i) = layout::nearest(&mons, pos) else { return };
+                let p = mons[i].clamp(pos); // Windows hooks can report a point past the edge
+                if let Some((i, side)) = layout::exit_side(&mons, p, d) {
+                    if let Some((dev, q)) = self.route(&self.sh.me.clone(), &mons[i], side, p) {
+                        self.home = p;
+                        self.go(dev, q);
+                    }
+                }
+            }
+            Ev::Delta(dx, dy) => {
+                let Some(f) = &self.focus else { return };
+                let (dev, cur) = (f.dev.clone(), f.pos);
+                let mons = self.mons_of(&dev);
+                if mons.is_empty() {
+                    return;
+                }
+                match layout::step(&mons, cur, (dx, dy)) {
+                    Ok(p) => self.go(dev, p),
+                    // dragging on the other device: stay on it, like on this one
+                    Err((_, _, c)) if !self.buttons.is_empty() => {
+                        if c != cur {
+                            self.go(dev, c);
+                        }
+                    }
+                    Err((i, side, c)) => match self.route(&dev, &mons[i], side, c) {
+                        Some((to, q)) => self.go(to, q),
+                        None if c != cur => self.go(dev, c),
+                        None => {}
+                    },
+                }
+            }
+            Ev::Button(b, down) => {
+                if let Some(f) = &self.focus {
+                    self.net.send(&f.dev, Msg::Button { b, down });
+                    if down { self.buttons.insert(b) } else { self.buttons.remove(&b) };
+                }
+            }
+            Ev::Wheel(dx, dy) => {
+                if let Some(f) = &self.focus {
+                    self.net.send(&f.dev, Msg::Wheel { dx, dy });
+                }
+            }
+            Ev::Key(hid, down) => {
+                // which key is never logged: the log must not become a keylogger
+                if down && !self.key_logged {
+                    self.key_logged = true;
+                    crate::log!("keyboard -> {}", self.focus.as_ref().map_or("this device", |f| f.dev.as_str()));
+                }
+                if let Some(f) = &self.focus {
+                    self.net.send(&f.dev, Msg::Key { hid, down });
+                    if down { self.keys.insert(hid) } else { self.keys.remove(&hid) };
+                }
+            }
+            Ev::ShowHistory => {
+                if self.sh.cfg.lock().unwrap().history.enabled {
+                    let _ = self.sh.show_history.0.send(());
+                }
+            }
+            Ev::ClipChanged => {
+                let _ = self.clip.send(crate::clip::Cmd::Local);
+            }
+            Ev::ClipOut(m) => {
+                let ids: Vec<String> = self.sh.online.lock().unwrap().keys().cloned().collect();
+                for id in ids.iter().filter(|i| !self.sh.is_disabled(i)) {
+                    match &m {
+                        Msg::ClipText(_) | Msg::FileOffer { .. } => self.net.send(id, m.clone()),
+                        _ => self.net.send_bulk(id, m.clone()),
+                    }
+                }
+            }
+            Ev::PeerUp(id) => {
+                self.net.send(&id, Msg::Monitors(self.mons_of(&self.sh.me)));
+                let lay = self.sh.cfg.lock().unwrap().layout.clone();
+                self.net.send(&id, Msg::Layout(lay));
+                self.net.send(&id, self.net.peers_for(&id));
+            }
+            Ev::PeerDown(id) => {
+                if self.focus.as_ref().is_some_and(|f| f.dev == id) {
+                    self.keys.clear();
+                    self.buttons.clear();
+                    self.focus = None;
+                    self.plat.ungrab(self.home);
+                }
+            }
+            Ev::Net(id, m) => self.on_net(id, m),
+            Ev::SetLayout(l) => self.publish(l),
+            Ev::Tick => {
+                restart_if_updated();
+                let mons = self.plat.monitors();
+                let changed = {
+                    let mut mine = self.sh.my_mons.lock().unwrap();
+                    let c = *mine != mons && !mons.is_empty();
+                    if c {
+                        *mine = mons.clone();
+                    }
+                    c
+                };
+                if changed {
+                    self.net.broadcast(&Msg::Monitors(mons));
+                }
+                self.autoplace();
+            }
+        }
+    }
+
+    /// Version is a counter that also follows the clock, so a device whose clock runs
+    /// behind still wins when it holds the newest edit.
+    fn publish(&self, mut l: Layout) {
+        let cur = self.sh.cfg.lock().unwrap().layout.version;
+        l.version = now_ms().max(cur + 1);
+        self.save_layout(l.clone());
+        self.net.broadcast(&Msg::Layout(l));
+    }
+
+    /// Every known monitor gets a spot: devices without one go to the right of the
+    /// arrangement, keeping their own monitor arrangement, so the cursor can always cross.
+    fn autoplace(&self) {
+        let mut all: Vec<(String, Vec<Mon>)> = vec![(self.sh.me.clone(), self.sh.my_mons.lock().unwrap().clone())];
+        let mut peers: Vec<(String, Vec<Mon>)> = self.sh.online.lock().unwrap().iter().map(|(k, o)| (k.clone(), o.mons.clone())).collect();
+        peers.sort_by(|a, b| a.0.cmp(&b.0));
+        all.extend(peers);
+        let mut l = self.sh.cfg.lock().unwrap().layout.clone();
+        if layout::autoplace(&mut l, &all) {
+            self.publish(l);
+        }
+    }
+
+    fn save_layout(&self, l: Layout) {
+        let mut c = self.sh.cfg.lock().unwrap();
+        c.layout = l;
+        c.save();
+    }
+
+    fn on_net(&mut self, id: String, m: Msg) {
+        // disabled devices may not drive this one or push clipboard into it
+        let disabled = self.sh.is_disabled(&id) || self.sh.is_disabled(&self.sh.me);
+        match m {
+            Msg::Monitors(v) => {
+                if let Some(o) = self.sh.online.lock().unwrap().get_mut(&id) {
+                    o.mons = v;
+                }
+                self.autoplace();
+            }
+            Msg::Layout(l) => {
+                let mine = self.sh.cfg.lock().unwrap().layout.clone();
+                if l.version > mine.version {
+                    self.save_layout(l);
+                    self.autoplace();
+                } else if l.version < mine.version {
+                    self.net.send(&id, Msg::Layout(mine)); // sender is behind: catch it up
+                }
+            }
+            Msg::Move { .. } | Msg::Button { .. } | Msg::Wheel { .. } | Msg::Key { .. } if !disabled => {
+                if matches!(m, Msg::Key { down: true, .. }) && !self.key_logged {
+                    self.key_logged = true;
+                    crate::log!("keyboard <- {id}");
+                }
+                if self.focus.is_none() {
+                    self.injected = Instant::now();
+                    self.plat.inject(&m);
+                }
+            }
+            Msg::FileRead { req, xfer, idx, offset, len } if !disabled => {
+                let (net, sh) = (self.net.clone(), self.sh.clone());
+                std::thread::spawn(move || net.send(&id, Msg::FileData { req, data: crate::clip::serve_read(&sh, xfer, idx, offset, len) }));
+            }
+            Msg::FileData { req, data } => self.net.answer(req, data),
+            Msg::Peers(v) => self.net.learn(v),
+            Msg::Forget(f) => self.net.forget(if f == self.sh.me { &id } else { &f }), // about me: the sender unpaired me
+            Msg::ClipText(_) | Msg::ClipImage(_) | Msg::ClipFiles { .. } | Msg::FileOffer { .. } if !disabled => {
+                let _ = self.clip.send(crate::clip::Cmd::Remote(id, m));
+            }
+            _ => {}
+        }
+    }
+}
