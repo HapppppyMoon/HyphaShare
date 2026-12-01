@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=HyphaShare
+Comment=Share keyboard, mouse, clipboard and files across devices
+Exec=hyphashare
+Icon=hyphashare
+Terminal=false
+Categories=Utility;

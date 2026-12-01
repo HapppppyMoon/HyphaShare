@@ -1,0 +1,78 @@
+[package]
+name = "hyphashare"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+authors = ["HyphaShare"]
+description = "Software KVM switch: one keyboard, mouse and clipboard across Windows and Linux PCs over the network"
+
+[dependencies]
+arboard = "3.7.0"
+crossbeam-channel = "0.5.17"
+dirs = "7.0.0"
+eframe = { version = "0.37.0", default-features = false, features = ["wgpu", "default_fonts", "x11"] }
+hex = "0.4.3"
+hostname = "0.4.2"
+png = "0.18.1"
+postcard = { version = "1.2.0", features = ["use-std"] }
+rand = "0.10.4"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.11.2"
+# no "std" feature: it drags in ring, which cannot be built for Windows from Linux
+snow = { version = "0.10.0", default-features = false, features = ["default-resolver-crypto"] }
+tiny_http = "0.12.0"
+# ksni = D-Bus tray on Linux, no GTK main loop needed
+tray-icon = { version = "0.27.0", default-features = false, features = ["ksni"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+fuser = { version = "0.19", default-features = false }
+x11rb = { version = "0.14.0", features = ["randr", "xtest", "xinput", "xfixes"] }
+
+[target.'cfg(windows)'.dependencies]
+# COM: files from another device on the clipboard, fetched when Explorer pastes them
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_System_Ole",
+  "Win32_System_SystemServices",
+  "Win32_System_Memory",
+  "Win32_Storage_FileSystem",
+  "Win32_UI_Shell",
+  "Win32_UI_Shell_Common",
+] }
+windows-core = "0.62"
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Gdi",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_HiDpi",
+  "Win32_System_LibraryLoader",
+  "Win32_System_DataExchange",
+  "Win32_Globalization",
+  "Win32_System_Registry",
+  "Win32_System_Threading",
+  "Win32_System_Services",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_Environment",
+  "Win32_System_StationsAndDesktops",
+  "Win32_Security",
+  "Win32_System_SystemInformation",
+  "Win32_System_Memory",
+  "Win32_System_Ole",
+] }
+
+[package.metadata.deb]
+depends = "libc6, libxkbcommon-x11-0"
+section = "utils"
+assets = [
+  ["target/release/hyphashare", "usr/bin/", "755"],
+  ["assets/hyphashare.desktop", "usr/share/applications/", "644"],
+  ["assets/icon.png", "usr/share/icons/hicolor/256x256/apps/hyphashare.png", "644"],
+]
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1.34"

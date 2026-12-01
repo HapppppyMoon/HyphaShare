@@ -1,0 +1,470 @@
+<!doctype html>
+<html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HyphaShare</title>
+<link rel="icon" href="/icon.png">
+<style>
+  :root { color-scheme:light dark; --ink:#1f2933; --dim:#9aa5b1; --line:#d9dde1; --bg:#f6f6f3; --accent:#ff6b3d;
+          --card:#fff; --muted:#52606d; --muted2:#7b8794; --stripe:#eef0f2; }
+  /* dark follows the system unless the header button picked a theme */
+  @media (prefers-color-scheme: dark) {
+    :root:not(.light) { --ink:#e4e7eb; --dim:#7b8794; --line:#323f4b; --bg:#11161c; --card:#1a222b; --muted:#9aa5b1; --muted2:#9aa5b1; --stripe:#232d38; }
+  }
+  :root.dark { color-scheme:dark; --ink:#e4e7eb; --dim:#7b8794; --line:#323f4b; --bg:#11161c; --card:#1a222b; --muted:#9aa5b1; --muted2:#9aa5b1; --stripe:#232d38; }
+  :root.light { color-scheme:light; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, "Noto Sans KR", sans-serif; color:var(--ink); background:var(--bg); }
+  header { display:flex; align-items:center; gap:12px; padding:16px 24px; border-bottom:1px solid var(--line); background:var(--card); }
+  header img { width:28px; height:28px; }
+  header h1 { font-size:18px; margin:0; }
+  header span { color:var(--muted); font-size:13px; }
+  header #theme { margin-left:auto; }
+  li .name small.addr { display:block; color:var(--muted2); font-size:12px; line-height:1.3; font-variant-numeric:tabular-nums; }
+  main { display:grid; grid-template-columns:1fr 420px; min-height:calc(100vh - 61px); }
+  #stage-wrap { padding:24px; display:flex; flex-direction:column; gap:8px; }
+  #hyphae { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; overflow:visible; }
+  .glow { stroke-width:8; filter:url(#soft); opacity:.6; } .glow.cross { stroke-width:16; opacity:1; }
+  .seam { stroke-width:1.6; stroke-linecap:round; } .seam.cross { stroke-width:3; }
+  .idle { opacity:.3; }
+  #board { position:relative; flex:1; min-height:420px; display:flex; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  #stage { position:relative; flex:1; overflow:hidden; touch-action:none; }
+  /* nearby devices float over the stage's left side, no panel of their own */
+  #nearby { position:absolute; left:16px; top:16px; width:166px; display:flex; flex-direction:column; gap:10px; z-index:1; }
+  .cand { position:relative; height:93px; border:1.5px dashed var(--dim); border-radius:10px; color:var(--muted); display:flex; flex-direction:column;
+                justify-content:center; align-items:center; text-align:center; cursor:grab; user-select:none; touch-action:none; padding:4px; }
+  .cand small, .mon.pending small { font-size:11px; color:var(--muted); }
+  .cand.flying { position:fixed; width:166px; pointer-events:none; z-index:10; background:var(--card); border-color:var(--accent); color:var(--accent); }
+  .mon.pending { border-style:dashed; border-color:var(--accent); color:var(--accent); cursor:default; gap:6px; padding:10px; }
+  .mon.pending .row { width:100%; } .mon.pending input { text-align:center; }
+  .mon { position:absolute; border:1.5px solid; border-radius:10px; background:var(--card); cursor:grab; user-select:none;
+         display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:4px; overflow:hidden; }
+  .mon:active { cursor:grabbing; }
+  .mon.offline { filter:grayscale(1); opacity:.55; }
+  .mon.off { background:repeating-linear-gradient(45deg,var(--card),var(--card) 6px,var(--stripe) 6px,var(--stripe) 12px); }
+  .mon b { font-size:13px; } .mon small { font-size:11px; color:var(--muted); }
+  aside { border-left:1px solid var(--line); background:var(--card); padding:20px; display:flex; flex-direction:column; gap:6px; }
+  aside h2 { font-size:13px; margin:16px 0 4px; color:var(--muted); }
+  aside h2:first-child { margin-top:0; }
+  ul { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
+  li { display:flex; align-items:center; gap:8px; padding:8px 10px; border:1px solid var(--line); border-radius:6px; }
+  li .name { flex:1; min-width:64px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dot { width:8px; height:8px; border-radius:50%; background:var(--dim); flex:none; }
+  .dot.on { background:#3bb273; }
+  .sw { width:12px; height:12px; border-radius:3px; flex:none; }
+  button { color:var(--ink); font:inherit; font-size:13px; white-space:nowrap; flex:none; padding:4px 10px; border:1px solid var(--line); border-radius:5px; background:var(--card); cursor:pointer; }
+  button.primary { background:var(--ink); color:var(--card); border-color:var(--ink); }
+  input[type=text] { color:var(--ink); background:var(--card); font:inherit; font-size:13px; min-width:0; padding:6px 8px; border:1px solid var(--line); border-radius:5px; width:100%; }
+  .row { display:flex; gap:6px; }
+  .empty { color:var(--dim); font-size:13px; }
+  #clips { margin-top:auto; padding-top:12px; border-top:1px solid var(--line); }
+  #clips small { font-weight:400; color:var(--dim); }
+  #hist li { cursor:pointer; min-height:44px; }
+  #hist li:hover { border-color:var(--accent); }
+  #hist li .clip { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:13px; }
+  #hist li .clip.img { display:flex; align-items:center; gap:8px; }
+  #hist li img { max-height:36px; max-width:96px; border-radius:3px; border:1px solid var(--line); }
+  #hist li .t { font-size:11px; color:var(--dim); flex:none; }
+  .hset { font-size:13px; }
+  .hset label { display:flex; align-items:center; gap:6px; margin:6px 0; }
+  .hset input[type=number] { color:var(--ink); background:var(--card); width:90px; font:inherit; padding:3px 6px; border:1px solid var(--line); border-radius:5px; }
+  #msg { font-size:13px; color:var(--muted); min-height:1.5em; }
+  #overlay { position:fixed; inset:0; background:rgba(31,41,51,.6); display:flex; align-items:center; justify-content:center; }
+  #overlay[hidden] { display:none; }
+  #overlay div { background:var(--card); border-radius:10px; padding:32px 48px; text-align:center; }
+  #overlay b { display:block; font-size:56px; letter-spacing:.15em; font-variant-numeric:tabular-nums; }
+</style>
+<body>
+<header><img src="/icon.png" alt=""><h1>HyphaShare</h1><span id="me"></span><button id="theme"></button><button id="lang"></button></header>
+<main>
+  <section id="stage-wrap">
+    <div id="board"><div id="stage"></div><div id="nearby"></div></div>
+  </section>
+  <aside>
+    <h2 data-t="paired"></h2>
+    <ul id="devs"></ul>
+    <div id="msg" role="status"></div>
+    <section id="clips">
+      <h2 data-t="hist_settings"></h2>
+      <div class="hset">
+        <label><input type="checkbox" id="h_on"> <span data-t="h_on"></span></label>
+        <label><input type="checkbox" id="h_img"> <span data-t="h_img"></span></label>
+        <label><span data-t="h_max"></span> <input type="number" id="h_max" min="0" step="100"></label>
+        <div class="row"><button id="h_save" data-t="save"></button><button id="h_clear" data-t="h_clear"></button></div>
+      </div>
+      <h2><span data-t="recent"></span> <small id="histcount"></small></h2>
+      <ul id="hist"></ul>
+    </section>
+  </aside>
+</main>
+<div id="overlay" hidden><div><p data-t="show_code"></p><b id="shown"></b></div></div>
+<script>
+const I18N = {
+  en: {
+    paired: 'Paired devices', nearby: 'Nearby devices', ok: 'OK',
+    save: 'Save', show_code: 'Enter this code on the other device',
+    this_device: ' (this device)', mon_off: 'off', share_on: 'Sharing on', share_off: 'Sharing off',
+    share_tip: 'When off, the cursor and clipboard do not go to this device', forget: 'Unpair',
+    forget_q: 'Unpair {name}? You will need a code to pair again.', online: 'Connected', offline: 'Offline',
+    no_paired: 'None yet. Drag a nearby device next to a monitor to pair it.', drop_hint: 'Drag to pair', enter_code_short: 'Enter code',
+    no_nearby: 'Devices running HyphaShare on the same network appear here.', not_running: 'HyphaShare is not running',
+    paired_ok: 'Paired with {name}', failed: 'Pairing failed',
+    theme_dark: 'Dark', theme_light: 'Light', recent: 'Recent clipboard', hist_settings: 'History settings', h_on: 'Keep clipboard history', h_img: 'Include images', h_max: 'Max items (0 = unlimited)', h_clear: 'Clear history', h_clear_q: 'Delete all clipboard history?', copied: 'Copied', items: 'items', hist_empty: 'Copy something and it shows up here.', ago_s: 's', ago_m: 'm', ago_h: 'h', ago_d: 'd',
+    timeout: 'timed out', wrong_code: 'wrong code', wrong_code_or_timeout: 'wrong code or timed out', device_not_found: 'Device not found',
+  },
+  ko: {
+    paired: '연결된 기기', nearby: '근처 기기', ok: '확인',
+    save: '저장', show_code: '다른 기기에서 이 코드를 입력하세요',
+    this_device: ' (이 기기)', mon_off: '꺼짐', share_on: '공유 켜짐', share_off: '공유 꺼짐',
+    share_tip: '끄면 이 기기로 커서와 클립보드가 넘어가지 않습니다', forget: '연결 해제',
+    forget_q: '{name} 연결을 해제할까요? 다시 쓰려면 코드로 다시 연결해야 합니다.', online: '연결됨', offline: '꺼져 있음',
+    no_paired: '아직 없습니다. 근처 기기를 모니터 옆에 끌어 놓아 연결하세요.', drop_hint: '끌어 놓아 연결', enter_code_short: '코드 입력',
+    no_nearby: '같은 네트워크에서 HyphaShare를 켠 기기가 여기 나타납니다.', not_running: 'HyphaShare가 꺼져 있습니다',
+    paired_ok: '{name} 연결 완료', failed: '연결 실패',
+    theme_dark: '다크', theme_light: '라이트', recent: '최근 클립보드', hist_settings: '기록 설정', h_on: '클립보드 기록 남기기', h_img: '이미지도 남기기', h_max: '최대 개수 (0 = 무제한)', h_clear: '기록 전부 지우기', h_clear_q: '클립보드 기록을 전부 지울까요?', copied: '복사됨', items: '개', hist_empty: '복사하면 여기에 나타납니다.', ago_s: '초', ago_m: '분', ago_h: '시간', ago_d: '일',
+    timeout: '시간 초과', wrong_code: '코드가 틀렸습니다', wrong_code_or_timeout: '코드가 틀렸거나 시간이 초과됐습니다', device_not_found: '기기를 찾을 수 없습니다',
+  },
+};
+// the page follows the system language unless the user picked one with the header button
+const LANG = localStorage.getItem('lang') || (navigator.language.toLowerCase().startsWith('ko') ? 'ko' : 'en');
+const t = k => I18N[LANG][k] ?? k;
+function pairMsg(m) {
+  if (!m) return '';
+  if (m.k === 'paired') return t('paired_ok').replace('{name}', m.name);
+  if (m.k === 'failed') return t('failed') + ': ' + t(m.why);
+  return ''; // the code is asked inside the dropped box
+}
+document.documentElement.lang = LANG;
+document.querySelectorAll('[data-t]').forEach(e => e.textContent = t(e.dataset.t));
+const T = new URLSearchParams(location.hash.slice(1)).get('t');
+const api = (p, body) => fetch('/api/' + p, {
+  method: body ? 'POST' : 'GET',
+  headers: { 'X-Token': T, 'Content-Type': 'application/json' },
+  body: body && JSON.stringify(body),
+}).then(r => r.json());
+const THEME = localStorage.getItem('theme');
+if (THEME) document.documentElement.classList.add(THEME);
+const DARK = THEME ? THEME === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+const COLORS = [DARK ? '#e4e7eb' : '#1f2933', '#ff6b3d', '#2e86ab', '#3bb273', '#9b5de5', '#f0a202'];
+const $ = id => document.getElementById(id);
+$('lang').textContent = LANG === 'ko' ? 'English' : '한국어';
+$('theme').textContent = t(DARK ? 'theme_light' : 'theme_dark');
+// the clipboard window follows this choice too, so it is kept by the app as well
+$('theme').onclick = () => { const v = DARK ? 'light' : 'dark'; localStorage.setItem('theme', v); api('theme', { theme: v }).finally(() => location.reload()); };
+$('lang').onclick = () => { localStorage.setItem('lang', LANG === 'ko' ? 'en' : 'ko'); location.reload(); };
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+
+let S = null, L = null, drag = null, holdUntil = 0, view = { s: 1, ox: 0, oy: 0 };
+// a nearby device dropped on the stage: where it goes once paired
+// shortcut: kept in this page only; reloading during pairing leaves the new monitors where the app puts them
+let pending = null, fly = null;
+
+function monitors() {
+  const out = [];
+  S.devices.forEach((d, i) => {
+    const color = COLORS[i % COLORS.length], off = L.disabled.includes(d.id);
+    const live = new Set(d.mons.map(m => m.name));
+    d.mons.forEach(m => out.push({ key: d.id + '/' + m.name, d, m, color, off }));
+    for (const k of Object.keys(L.rects))
+      if (k.startsWith(d.id + '/') && !live.has(k.slice(d.id.length + 1))) out.push({ key: k, d, m: null, color, off });
+  });
+  for (const o of out) o.rect = L.rects[o.key] || [0, 0, (o.m ? o.m.w : 1920) / 10, (o.m ? o.m.h : 1080) / 10]; // placed by the app within seconds
+  return out;
+}
+
+function render() {
+  const stage = $('stage'), all = monitors();
+  stage.replaceChildren();
+  if (!all.length) return;
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const { rect: r } of all) { x0 = Math.min(x0, r[0]); y0 = Math.min(y0, r[1]); x1 = Math.max(x1, r[0] + r[2]); y1 = Math.max(y1, r[1] + r[3]); }
+  const pad = 40, left = S.nearby.length ? 182 : 0, W = stage.clientWidth - left - pad * 2, H = stage.clientHeight - pad * 2;
+  // keep the zoom still while arranging; refit only when something would fall off the stage
+  const off = view.s * x0 + view.ox < left || view.s * y0 + view.oy < 0 || view.s * x1 + view.ox > W + pad * 2 || view.s * y1 + view.oy > H + pad * 2;
+  if (!view.ready || off || view.left !== left) {
+    view.s = Math.min(W / (x1 - x0), H / (y1 - y0));
+    view.ox = left + pad + (W - (x1 - x0) * view.s) / 2 - x0 * view.s;
+    view.oy = pad + (H - (y1 - y0) * view.s) / 2 - y0 * view.s;
+    view.ready = true;
+    view.left = left;
+  }
+  for (const o of all) {
+    const name = o.m ? o.m.name : o.key.slice(o.d.id.length + 1);
+    const box = el('div', { className: 'mon' + (o.d.online ? '' : ' offline') + (o.off ? ' off' : '') },
+      el('b', { textContent: o.d.name + (o.d.me ? t('this_device') : '') }),
+      el('small', { textContent: name + (o.m ? ` · ${o.m.w}×${o.m.h}` : ' · ' + t('mon_off')) }));
+    box.style.borderColor = box.style.color = o.color;
+    if (!o.off) box.style.background = `color-mix(in srgb, ${o.color} 8%, var(--card))`;
+    box.dataset.key = o.key;
+    place(box, o.rect);
+    box.addEventListener('pointerdown', e => startDrag(e, o, box));
+    box.addEventListener('pointermove', e => { if (!drag) box.style.cursor = CURSOR[zone(e, box)]; });
+    stage.append(box);
+  }
+  if (pending) stage.append(pendingBox());
+  drawHyphae();
+}
+
+function pendingBox() {
+  const box = el('div', { className: 'mon pending' }, el('b', { textContent: pending.name }));
+  if (S.pair_waiting) {
+    const inp = el('input', { type: 'text', inputMode: 'numeric', maxLength: 6, autocomplete: 'off', value: pending.code || '' });
+    const ok = el('button', { className: 'primary', textContent: t('ok') });
+    ok.onclick = () => api('pair_code', { code: inp.value });
+    inp.oninput = () => { pending.code = inp.value; };
+    inp.onkeydown = e => { if (e.key === 'Enter') ok.click(); };
+    box.append(el('small', { textContent: t('enter_code_short') }), el('div', { className: 'row' }, inp, ok));
+    if (!pending.focused) { pending.focused = true; setTimeout(() => inp.focus()); }
+  }
+  place(box, pending.rect);
+  return box;
+}
+
+// the free spot beside a monitor (right, left, below, above) closest to the point, or null if none is near
+function spotNear(px, py, w, h) {
+  const all = monitors().map(o => o.rect), free = r => !all.some(q => r[0] < q[0] + q[2] && q[0] < r[0] + r[2] && r[1] < q[1] + q[3] && q[1] < r[1] + r[3]);
+  let best = null, bd = Math.max(w, h); // farther than one stand-in from every spot: not meant to attach
+  for (const q of all) for (const r of [[q[0] + q[2], q[1]], [q[0] - w, q[1]], [q[0], q[1] + q[3]], [q[0], q[1] - h]]) {
+    const d = Math.hypot(r[0] + w / 2 - px, r[1] + h / 2 - py), c = [r[0], r[1], w, h];
+    if (d < bd && free(c)) { bd = d; best = c; }
+  }
+  return best;
+}
+
+// once paired, its monitors go where the box was, on the side that touched
+function placePaired() {
+  if (!pending) return;
+  if (S.pair_waiting) pending.started = true;
+  else if (pending.started && S.pair_msg?.k === 'failed') { pending = null; return; }
+  const d = S.devices.find(d => d.id === pending.id && d.mons.length);
+  if (!d || !S.pair_msg || S.pair_msg.k !== 'paired') return;
+  const r = pending.rect, mx = Math.min(...d.mons.map(m => m.x)), my = Math.min(...d.mons.map(m => m.y));
+  const W = Math.max(...d.mons.map(m => m.x + m.w)) - mx, H = Math.max(...d.mons.map(m => m.y + m.h)) - my;
+  const others = monitors().filter(o => o.d.id !== d.id).map(o => o.rect), near = (a, b) => Math.abs(a - b) < 0.5;
+  const x = others.some(q => near(q[0], r[0] + r[2])) ? r[0] + r[2] - W / 10 : r[0];
+  const y = others.some(q => near(q[1], r[1] + r[3])) ? r[1] + r[3] - H / 10 : r[1];
+  for (const m of d.mons) L.rects[d.id + '/' + m.name] = [x + (m.x - mx) / 10, y + (m.y - my) / 10, m.w / 10, m.h / 10];
+  pending = null;
+  save();
+}
+
+function startFly(e, n, card) {
+  e.preventDefault();
+  const f = card.cloneNode(true);
+  f.classList.add('flying');
+  document.body.append(f);
+  fly = { n, f, dx: e.clientX - card.getBoundingClientRect().left, dy: e.clientY - card.getBoundingClientRect().top };
+  moveFly(e);
+}
+function moveFly(e) { Object.assign(fly.f.style, { left: e.clientX - fly.dx + 'px', top: e.clientY - fly.dy + 'px' }); }
+function dropFly(e) {
+  const { n, f } = fly;
+  fly = null;
+  f.remove();
+  const b = $('stage').getBoundingClientRect();
+  if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) return;
+  const w = 192, h = 108; // size unknown until paired: a 1920×1080 stand-in
+  const r = spotNear((e.clientX - b.left - view.ox) / view.s, (e.clientY - b.top - view.oy) / view.s, w, h);
+  if (!r) { $('msg').textContent = t('no_paired'); return; }
+  pending = { id: n.id, name: n.name, rect: r };
+  api('pair', { id: n.id }).then(res => { if (res.error) { pending = null; $('msg').textContent = t(res.error); render(); } });
+  render();
+}
+
+// Monitors that touch are joined by hyphae across the shared edge, where the cursor goes over.
+// Between devices they are in the accent colour (faded while one is offline or switched off).
+function drawHyphae() {
+  const stage = $('stage'), all = monitors();
+  if (drag) { const o = all.find(m => m.key === drag.o.key); if (o) o.rect = drag.r; }
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
+  svg.id = 'hyphae';
+  const defs = document.createElementNS(NS, 'defs');
+  defs.innerHTML = '<filter id="soft" filterUnits="userSpaceOnUse" x="0" y="0" width="10000" height="10000"><feGaussianBlur stdDeviation="6"/></filter>';
+  svg.append(defs);
+  const px = r => [view.ox + r[0] * view.s, view.oy + r[1] * view.s, r[2] * view.s, r[3] * view.s];
+  const tol = 3;
+  for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+    const a = px(all[i].rect), b = px(all[j].rect);
+    // a shared edge: [axis of the edge line, its position, overlap start, overlap end, which side a is on]
+    let seg = null;
+    for (const [p, q, side] of [[a, b, 1], [b, a, -1]]) {
+      if (Math.abs(p[0] + p[2] - q[0]) < tol) seg = ['v', q[0], Math.max(p[1], q[1]), Math.min(p[1] + p[3], q[1] + q[3]), side];
+      if (Math.abs(p[1] + p[3] - q[1]) < tol) seg = seg || ['h', q[1], Math.max(p[0], q[0]), Math.min(p[0] + p[2], q[0] + q[2]), side];
+    }
+    if (!seg || seg[3] - seg[2] < 12) continue;
+    const [axis, at, s0, s1, side] = seg, cross = all[i].d.id !== all[j].d.id;
+    const live = cross && all[i].d.online && all[j].d.online && !all[i].off && !all[j].off;
+    // the shared edge glows: a soft blurred band under a thin bright line, fading at both ends
+    const P = (along, across) => axis === 'v' ? [at + across, along] : [along, at + across];
+    const [x1, y1] = P(s0 + 6, 0), [x2, y2] = P(s1 - 6, 0), id = 'g' + i + '_' + j;
+    const gr = document.createElementNS(NS, 'linearGradient');
+    Object.entries({ id, gradientUnits: 'userSpaceOnUse', x1, y1, x2, y2 }).forEach(([k, v]) => gr.setAttribute(k, v));
+    for (const [o, op] of [[0, 0], [0.5, 1], [1, 0]]) {
+      const st = document.createElementNS(NS, 'stop');
+      st.setAttribute('offset', o); st.setAttribute('stop-color', cross ? 'var(--accent)' : 'var(--dim)'); st.setAttribute('stop-opacity', op);
+      gr.append(st);
+    }
+    defs.append(gr);
+    for (const glow of [true, false]) {
+      const l = document.createElementNS(NS, 'line');
+      Object.entries({ x1, y1, x2, y2, stroke: `url(#${id})` }).forEach(([k, v]) => l.setAttribute(k, v));
+      l.setAttribute('class', (glow ? 'glow' : 'seam') + (cross ? ' cross' : '') + (cross && !live ? ' idle' : ''));
+      svg.append(l);
+    }
+  }
+  $('hyphae')?.remove();
+  stage.append(svg);
+}
+
+const GAP = 5; // drawn apart a little so the glowing seams show; positions are unchanged
+function place(box, r) {
+  Object.assign(box.style, { left: view.ox + r[0] * view.s + GAP + 'px', top: view.oy + r[1] * view.s + GAP + 'px', width: r[2] * view.s - 2 * GAP + 'px', height: r[3] * view.s - 2 * GAP + 'px' });
+}
+
+// a monitor's corners resize it diagonally (shape kept), its edges resize it across that edge, its face moves it
+const EDGE = 8;
+const CURSOR = { '-1,-1': 'nwse-resize', '1,1': 'nwse-resize', '1,-1': 'nesw-resize', '-1,1': 'nesw-resize',
+                 '-1,0': 'ew-resize', '1,0': 'ew-resize', '0,-1': 'ns-resize', '0,1': 'ns-resize', '0,0': 'grab' };
+function zone(e, box) {
+  const b = box.getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+  return [x < EDGE ? -1 : x > b.width - EDGE ? 1 : 0, y < EDGE ? -1 : y > b.height - EDGE ? 1 : 0];
+}
+
+function startDrag(e, o, box) {
+  box.setPointerCapture(e.pointerId);
+  drag = { o, box, sx: e.clientX, sy: e.clientY, r0: [...o.rect], z: zone(e, box), r: [...o.rect] };
+}
+
+function snap(r, key) {
+  const lim = 10 / view.s, others = monitors().filter(o => o.key !== key).map(o => o.rect);
+  for (const [a, len] of [[0, 2], [1, 3]]) {
+    let best = lim, shift = 0;
+    for (const q of others) for (const edge of [q[a], q[a] + q[len]]) for (const mine of [r[a], r[a] + r[len]]) {
+      if (Math.abs(edge - mine) < best) { best = Math.abs(edge - mine); shift = edge - mine; }
+    }
+    r[a] += shift;
+  }
+  return r;
+}
+
+addEventListener('pointermove', e => {
+  if (fly) return moveFly(e);
+  if (!drag) return;
+  const du = (e.clientX - drag.sx) / view.s, dv = (e.clientY - drag.sy) / view.s, [x, y, w, h] = drag.r0;
+  const [zx, zy] = drag.z;
+  if (zx || zy) {
+    let nw = w + zx * du, nh = h + zy * dv;
+    if (zx && zy) { const k = Math.max(nw / w, nh / h); nw = w * k; nh = h * k; }
+    // the moving edge (or, at a corner, whichever edge is closer) lines up with another monitor's edge
+    const lim = 10 / view.s, others = monitors().filter(o => o.key !== drag.o.key).map(o => o.rect);
+    const pull = (v, a) => { let best = null; for (const q of others) for (const e of [q[a], q[a] + q[a + 2]]) if (Math.abs(e - v) < lim && (best === null || Math.abs(e - v) < Math.abs(best - v))) best = e; return best; };
+    const sx = zx ? pull(zx > 0 ? x + nw : x + w - nw, 0) : null, sy = zy ? pull(zy > 0 ? y + nh : y + h - nh, 1) : null;
+    const fw = sx === null ? null : zx > 0 ? sx - x : x + w - sx, fh = sy === null ? null : zy > 0 ? sy - y : y + h - sy;
+    if (zx && zy) {
+      const ex = fw === null ? Infinity : Math.abs(fw - nw), ey = fh === null ? Infinity : Math.abs(fh - nh);
+      if (ex <= ey && fw !== null) { nh = nh * fw / nw; nw = fw; } else if (fh !== null) { nw = nw * fh / nh; nh = fh; }
+    } else {
+      if (fw !== null) nw = fw;
+      if (fh !== null) nh = fh;
+    }
+    const min = 40 / view.s; // not smaller than 40 screen px either way (rects are in layout units, not screen px)
+    const k = Math.max(1, min / nw, min / nh);
+    if (zx && zy) { nw *= k; nh *= k; } else { nw = Math.max(nw, min); nh = Math.max(nh, min); }
+    // the opposite corner or edge stays put
+    drag.r = [zx < 0 ? x + w - nw : x, zy < 0 ? y + h - nh : y, nw, nh];
+  } else {
+    drag.r = snap([x + du, y + dv, w, h], drag.o.key);
+  }
+  place(drag.box, drag.r);
+  drawHyphae();
+});
+
+addEventListener('pointerup', e => {
+  if (fly) return dropFly(e);
+  if (!drag) return;
+  const { o, r } = drag;
+  drag = null;
+  if (r.every((v, i) => v === o.rect[i])) return;
+  L.rects[o.key] = r;
+  save();
+});
+
+function save() {
+  holdUntil = Date.now() + 1500;
+  api('layout', L);
+  render();
+}
+
+function ago(ts) {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  return s < 60 ? Math.floor(s) + t('ago_s') : s < 3600 ? Math.floor(s / 60) + t('ago_m') : s < 86400 ? Math.floor(s / 3600) + t('ago_h') : Math.floor(s / 86400) + t('ago_d');
+}
+
+let histKey = '';
+function renderHistory() {
+  $('histcount').textContent = S.hist_total ? `${S.hist_total}${LANG === 'ko' ? '' : ' '}${t('items')}` : '';
+  const key = S.history.map(h => h.id + ':' + h.ts).join();
+  if (key !== histKey) {
+    histKey = key;
+    const rows = S.history.map(h => {
+      const body = h.image
+        ? el('span', { className: 'clip img' }, el('img', { src: `/hist_img?id=${h.id}&t=${T}`, alt: '' }))
+        : el('span', { className: 'clip', textContent: h.preview.split('\n')[0], title: h.preview.slice(0, 300) });
+      const li = el('li', { title: t('copied') }, body, el('span', { className: 't', textContent: ago(h.ts) }));
+      li.onclick = () => { api('hist_copy', { id: h.id }); $('msg').textContent = t('copied'); };
+      return li;
+    });
+    $('hist').replaceChildren(...(rows.length ? rows : [el('li', { className: 'empty', textContent: t('hist_empty') })]));
+  }
+  if (!document.activeElement || !document.activeElement.closest('.hset')) {
+    $('h_on').checked = S.hist_cfg.enabled; $('h_img').checked = S.hist_cfg.images; $('h_max').value = S.hist_cfg.max_items;
+  }
+}
+
+function renderLists() {
+  renderHistory();
+  $('me').textContent = S.devices[0] ? S.devices[0].name : '';
+  const devs = S.devices.filter(d => !d.me).map((d, i) => {
+    const on = !L.disabled.includes(d.id);
+    const toggle = el('button', { textContent: t(on ? 'share_on' : 'share_off'), title: t('share_tip') });
+    toggle.onclick = () => { L.disabled = on ? [...L.disabled, d.id] : L.disabled.filter(x => x !== d.id); save(); renderLists(); };
+    const forget = el('button', { textContent: t('forget') });
+    forget.onclick = () => { if (confirm(t('forget_q').replace('{name}', d.name))) api('forget', { id: d.id }); };
+    const sw = el('span', { className: 'sw' }); sw.style.background = COLORS[(i + 1) % COLORS.length];
+    return el('li', {}, el('span', { className: 'dot' + (d.online ? ' on' : ''), title: t(d.online ? 'online' : 'offline') }), sw, el('span', { className: 'name' }, el('span', { textContent: d.name }), el('small', { className: 'addr', textContent: d.ip || '' })), toggle, forget);
+  });
+  $('devs').replaceChildren(...(devs.length ? devs : [el('li', { className: 'empty', textContent: t('no_paired') })]));
+  const nearKey = S.nearby.map(n => n.id).join() + (pending ? pending.id : '');
+  if (nearKey !== $('nearby').dataset.k && !fly) {
+    $('nearby').dataset.k = nearKey;
+    const near = S.nearby.filter(n => !pending || n.id !== pending.id).map(n => {
+      const card = el('div', { className: 'cand', title: n.ip }, el('b', { textContent: n.name }), el('small', { textContent: t('drop_hint') }));
+      card.addEventListener('pointerdown', e => startFly(e, n, card));
+      return card;
+    });
+    $('nearby').replaceChildren(...near);
+  }
+  $('msg').textContent = pairMsg(S.pair_msg);
+  $('overlay').hidden = !S.pair_code;
+  $('shown').textContent = S.pair_code || '';
+}
+
+$('h_save').onclick = () => api('hist_cfg', { enabled: $('h_on').checked, images: $('h_img').checked, max_items: Math.max(0, parseInt($('h_max').value) || 0) });
+$('h_clear').onclick = () => { if (confirm(t('h_clear_q'))) api('hist_clear', {}); };
+addEventListener('resize', () => { view.ready = false; S && render(); });
+
+async function tick() {
+  try {
+    const s = await api('state');
+    S = s;
+    if (s.theme && s.theme !== THEME) { localStorage.setItem('theme', s.theme); location.reload(); return; }
+    if (!s.theme && THEME) api('theme', { theme: THEME }); // chosen before the app kept it
+    if (!drag && Date.now() > holdUntil) { L = s.layout; placePaired(); if (!document.activeElement?.closest('.pending')) render(); }
+    renderLists();
+  } catch (e) { $('msg').textContent = t('not_running'); }
+  setTimeout(tick, 1000);
+}
+tick();
+</script>
+</body>
+</html>
