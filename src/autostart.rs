@@ -1,17 +1,17 @@
 //! Start at login, per user, switchable from the tray menu.
 use std::io;
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn entry() -> std::path::PathBuf {
     crate::config::dir(dirs::config_dir).with_file_name("autostart").join("hyphashare.desktop")
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn is_on() -> bool {
     entry().exists()
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 pub fn set(on: bool) -> io::Result<()> {
     let p = entry();
     if !on {
@@ -52,4 +52,29 @@ pub fn is_on() -> bool {
 pub fn set(on: bool) -> io::Result<()> {
     let rc = if on { reg::set(&format!("\"{}\"", std::env::current_exe()?.display())) } else { reg::delete() };
     if rc == 0 || (!on && rc == 2) { Ok(()) } else { Err(io::Error::from_raw_os_error(rc as i32)) }
+}
+
+/// macOS: a LaunchAgent that starts the program at login.
+#[cfg(target_os = "macos")]
+fn agent() -> std::path::PathBuf {
+    dirs::home_dir().unwrap_or_default().join("Library/LaunchAgents/com.hyphashare.plist")
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_on() -> bool {
+    agent().exists()
+}
+
+#[cfg(target_os = "macos")]
+pub fn set(on: bool) -> io::Result<()> {
+    let p = agent();
+    if !on {
+        return std::fs::remove_file(&p).or_else(|e| if e.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(e) });
+    }
+    let exe = std::env::current_exe()?.display().to_string().replace('&', "&amp;").replace('<', "&lt;");
+    std::fs::create_dir_all(p.parent().unwrap())?;
+    let body = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>com.hyphashare</string><key>ProgramArguments</key><array><string>{exe}</string></array><key>RunAtLoad</key><true/></dict></plist>\n"
+    );
+    std::fs::write(p, body)
 }

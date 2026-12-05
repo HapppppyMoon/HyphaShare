@@ -16,6 +16,22 @@ fn hash(m: &Msg) -> [u8; 32] {
     Sha256::digest(postcard::to_stdvec(m).unwrap_or_default()).into()
 }
 
+/// macOS writes Hangul (and accents) in file names as separate jamo; other systems then show
+/// "ㅎㅏㄴ" instead of "한". Join them back on arrival.
+pub fn nfc(m: Msg) -> Msg {
+    use unicode_normalization::UnicodeNormalization;
+    let n = |s: String| -> String { s.nfc().collect() };
+    let all = |v: Vec<String>| -> Vec<String> { v.into_iter().map(n).collect() };
+    match m {
+        Msg::ClipText(t) => Msg::ClipText(n(t)),
+        Msg::ClipFiles { roots, dirs, files } => Msg::ClipFiles { roots: all(roots), dirs: all(dirs), files: files.into_iter().map(|(p, d)| (n(p), d)).collect() },
+        Msg::FileOffer { xfer, roots, dirs, files, origin } => {
+            Msg::FileOffer { xfer, roots: all(roots), dirs: all(dirs), files: files.into_iter().map(|(p, l)| (n(p), l)).collect(), origin: all(origin) }
+        }
+        m => m,
+    }
+}
+
 fn recv_dir() -> PathBuf {
     config::dir(dirs::cache_dir).join("recv")
 }
@@ -342,7 +358,7 @@ fn offer_names_ok(roots: &[String], dirs: &[String], files: &[(String, u64)]) ->
 }
 
 /// Paths come from the network: only plain relative components are allowed.
-fn safe_join(base: &Path, rel: &str) -> Option<PathBuf> {
+pub fn safe_join(base: &Path, rel: &str) -> Option<PathBuf> {
     let p = Path::new(rel);
     if rel.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_))) {
         return None;
@@ -400,6 +416,15 @@ fn apply(cb: &mut Clipboard, plat: &dyn Platform, m: Msg, n: u64) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mac_hangul_joined() {
+        let jamo = "\u{1112}\u{1161}\u{11AB}.txt"; // 한.txt as macOS writes it
+        match nfc(Msg::FileOffer { xfer: 1, roots: vec![jamo.into()], dirs: vec![], files: vec![(jamo.into(), 3)], origin: vec![] }) {
+            Msg::FileOffer { roots, files, .. } => assert!(roots[0] == "한.txt" && files[0].0 == "한.txt"),
+            _ => unreachable!(),
+        }
+    }
+
     #[test]
     fn offer_and_serving_reads() {
         let root = std::env::temp_dir().join(format!("hs-offer-{}", std::process::id()));

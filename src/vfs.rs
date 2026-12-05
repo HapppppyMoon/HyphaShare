@@ -17,12 +17,15 @@ pub struct Offer {
 pub type Reader = Arc<dyn Fn(u32, u64, u32) -> std::io::Result<Vec<u8>> + Send + Sync>;
 
 /// Sequential reads come in small pieces; fetch bigger blocks and keep the last one per file.
+#[cfg_attr(target_os = "macos", allow(dead_code))] // macOS downloads whole files
 pub const BLOCK: u64 = 4 << 20;
 
+#[cfg_attr(target_os = "macos", allow(dead_code))] // macOS downloads whole files
 pub struct BlockCache {
     last: Option<(u32, u64, Arc<Vec<u8>>)>,
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))] // macOS downloads whole files
 impl BlockCache {
     pub fn new() -> Self {
         BlockCache { last: None }

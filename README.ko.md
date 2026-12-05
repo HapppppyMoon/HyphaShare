@@ -11,6 +11,7 @@
 [![build](https://github.com/HapppppyMoon/HyphaShare/actions/workflows/build.yml/badge.svg)](https://github.com/HapppppyMoon/HyphaShare/actions/workflows/build.yml)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-X11-E95420?logo=ubuntu&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-0078D4?logo=windows&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-11%2B-000000?logo=apple&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-2024-000000?logo=rust&logoColor=white)
 ![License](https://img.shields.io/badge/license-GPL--3.0-3bb273)
 
@@ -49,6 +50,7 @@ Barrier나 Deskflow는 컴퓨터 한 대를 **사각형 하나로 보고 한쪽 
 - 🎚️ **기기별 스위치**: 노트북으로 발표 중이라면 그 기기만 공유를 끌 수 있습니다
 - 📜 **클립보드 기록**: Win+V(윈도우)나 Super+V(우분투)를 누르면 어느 기기에서 복사했든 검색해서 붙여넣을 수 있습니다. 이미지도 남습니다
 - 🌐 **한국어·영어**: 화면 언어가 시스템 언어를 따라갑니다
+- ⌨️ **키 매핑**: 기기마다 어떤 키를 어떤 키로 보낼지 바꿀 수 있습니다. 맥과 다른 OS 사이에서는 Command와 Ctrl이 알아서 맞춰지고, 맥의 Caps Lock으로 한/영을 바꿉니다
 - 🆓 **무료, 오픈소스** (GPL-3.0)
 
 ## 📦 설치
@@ -58,14 +60,16 @@ Barrier나 Deskflow는 컴퓨터 한 대를 **사각형 하나로 보고 한쪽 
 | 🐧 우분투 (X11, x64) | [**hyphashare_amd64.deb**](https://github.com/HapppppyMoon/HyphaShare/releases/latest/download/hyphashare_amd64.deb) ("소프트웨어 설치"로 열거나 `sudo apt install ./hyphashare_amd64.deb`) |
 | 🪟 윈도우 10/11 x64 | [**HyphaShare-Setup-x64.exe**](https://github.com/HapppppyMoon/HyphaShare/releases/latest/download/HyphaShare-Setup-x64.exe) |
 | 🪟 윈도우 10/11 ARM64 | [**HyphaShare-Setup-arm64.exe**](https://github.com/HapppppyMoon/HyphaShare/releases/latest/download/HyphaShare-Setup-arm64.exe) |
+| 🍎 macOS 11 이상 (Apple 실리콘·인텔) | [**HyphaShare-macOS.zip**](https://github.com/HapppppyMoon/HyphaShare/releases/latest/download/HyphaShare-macOS.zip) (압축을 풀고 HyphaShare를 응용 프로그램 폴더로 옮기세요) |
 
 파일 이름을 누르면 최신 버전이 바로 받아집니다. 이전 버전은 [**Releases**](https://github.com/HapppppyMoon/HyphaShare/releases) 페이지에 있습니다.
-두 설치 파일 모두 로그인할 때 자동으로 실행되게 설정합니다. 윈도우용은 방화벽 규칙도 함께 추가합니다.
+모든 설치 파일은 로그인할 때 자동으로 실행되게 설정합니다. 윈도우용은 방화벽 규칙도 함께 추가합니다.
 
 > [!NOTE]
-> 설치 파일에 코드 서명이 없어서 윈도우가 실행 전에 경고할 수 있습니다.
+> 설치 파일에 코드 서명이 없어서 윈도우와 맥이 실행 전에 경고할 수 있습니다.
 > - **"Windows의 PC 보호"** 창(SmartScreen)이 뜨면 **추가 정보**를 누른 뒤 **실행**을 누르세요.
 > - **브라우저가 다운로드를 막으면** 다운로드 목록에서 **유지**를 고르세요(Edge: **⋯ → 유지 → 자세히 표시 → 그래도 계속**).
+> - **맥에서 "확인되지 않은 개발자"라며 열리지 않으면** HyphaShare를 우클릭하고 **열기**를 누르세요. 처음 실행하면 **시스템 설정 → 개인정보 보호 및 보안**에서 **손쉬운 사용**과 **입력 모니터링**에 HyphaShare를 켜고 다시 실행해야 합니다.
 > - **스마트 앱 컨트롤이 실행 버튼 없이 막으면** 파일을 우클릭해 **속성**을 열고 **차단 해제**에 체크한 뒤 **확인**을 누르고 다시 실행하세요. 그래도 막히면 **Windows 보안 → 앱 및 브라우저 컨트롤**에서 스마트 앱 컨트롤을 꺼야 합니다.
 
 ## 🏁 빠른 시작
@@ -122,7 +126,7 @@ cargo check --target aarch64-pc-windows-msvc    # 리눅스에서 윈도우용 �
 - [x] 우분투(X11), 윈도우 x64·ARM64
 - [x] 다른 네트워크의 기기 연결 (Tailscale)
 - [x] 윈도우 서비스 모드: 잠금 화면과 관리자 권한 창 조작
-- [ ] macOS
+- [ ] macOS (테스트 중)
 - [ ] Android
 - [ ] Wayland
 

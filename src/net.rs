@@ -371,7 +371,7 @@ impl Net {
             peers.insert(id.clone(), Session { out, stream: s.try_clone()?, epoch, canonical });
         }
         let name = self.sh.cfg.lock().unwrap().trusted.get(&id).map(|p| p.name.clone()).unwrap_or_default();
-        self.sh.online.lock().unwrap().insert(id.clone(), Online { name, ip, mons: vec![] });
+        self.sh.online.lock().unwrap().insert(id.clone(), Online { name, ip, mons: vec![], os: None });
         self.worked(&id, ip);
         crate::log!("connected {id} {ip}");
         let _ = self.tx.send(Ev::PeerUp(id.clone()));

@@ -4,6 +4,7 @@
 //! file, a text editor or terminal the path.
 use std::path::PathBuf;
 
+#[cfg_attr(target_os = "macos", allow(dead_code))] // no drag-out on macOS yet
 pub enum Drag {
     Text(String),
     Files(Vec<PathBuf>),
@@ -27,7 +28,7 @@ pub fn start(d: Drag, done: impl FnOnce(bool) + Send + 'static) {
 }
 
 /// Runs the drag (Windows: blocks this UI thread until the drop) and reports whether it was accepted.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 pub fn start(d: Drag, done: impl FnOnce(bool) + Send + 'static) {
     let ok = win::run(d).unwrap_or_else(|e| {
         crate::log!("drag: {e}");
@@ -36,8 +37,15 @@ pub fn start(d: Drag, done: impl FnOnce(bool) + Send + 'static) {
     done(ok);
 }
 
+/// shortcut: no dragging out of the history window on macOS yet; add an NSDraggingSource if asked.
+#[cfg(target_os = "macos")]
+pub fn start(_d: Drag, done: impl FnOnce(bool) + Send + 'static) {
+    done(false);
+}
+
 /// Editors and terminals open a dropped file instead of inserting its path, so these get
 /// text only. Matched against the X11 window class, or the Windows window class / program name.
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const TEXT_APPS: &[&str] = &[
     "gedit", "gnome-text-editor", "org.gnome.texteditor", "mousepad", "kate", "kwrite", "xed", "pluma", "code", "code-oss",
     "sublime_text", "gnome-terminal-server", "org.gnome.console", "kgx", "konsole", "xfce4-terminal", "tilix", "terminator",
@@ -45,6 +53,7 @@ const TEXT_APPS: &[&str] = &[
     "openconsole", "edit", "richedit20w", "richedit50w", "richeditd2dpt", "consolewindowclass", "cascadia_hosting_window_class",
 ];
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn text_app(name: &str) -> bool {
     let n = name.to_lowercase();
     let n = n.strip_suffix(".exe").unwrap_or(&n);
@@ -252,7 +261,7 @@ mod linux {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
 mod win {
     use super::Drag;
     use crate::platform::vclip::{data_object, hglobal, medium_global};

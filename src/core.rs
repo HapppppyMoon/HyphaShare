@@ -29,6 +29,7 @@ pub struct Core {
     injected: Instant,
     /// one log line per cursor hand-over saying where keys go (diagnostics)
     key_logged: bool,
+    mapper: crate::keymap::Mapper,
 }
 
 /// The .deb replaces the program file while the old one keeps running. When that happens,
@@ -59,7 +60,7 @@ fn now_ms() -> u64 {
 
 impl Core {
     pub fn new(sh: Arc<Shared>, net: Arc<Net>, plat: Arc<dyn Platform>, clip: Sender<crate::clip::Cmd>) -> Core {
-        Core { sh, net, plat, clip, focus: None, home: (0, 0), keys: HashSet::new(), buttons: HashSet::new(), injected: Instant::now(), key_logged: false }
+        Core { sh, net, plat, clip, focus: None, home: (0, 0), keys: HashSet::new(), buttons: HashSet::new(), injected: Instant::now(), key_logged: false, mapper: Default::default() }
     }
 
     pub fn run(mut self, rx: Receiver<Ev>) {
@@ -86,6 +87,7 @@ impl Core {
     }
 
     fn release_remote(&mut self) {
+        self.mapper.reset();
         if let Some(f) = &self.focus {
             for k in self.keys.drain() {
                 self.net.send(&f.dev, Msg::Key { hid: k, down: false });
@@ -180,8 +182,12 @@ impl Core {
                     crate::log!("keyboard -> {}", self.focus.as_ref().map_or("this device", |f| f.dev.as_str()));
                 }
                 if let Some(f) = &self.focus {
-                    self.net.send(&f.dev, Msg::Key { hid, down });
-                    if down { self.keys.insert(hid) } else { self.keys.remove(&hid) };
+                    let dev = f.dev.clone();
+                    let rules = self.rules_for(&dev);
+                    for (hid, down) in self.mapper.key(&rules, hid, down, Instant::now()) {
+                        self.net.send(&dev, Msg::Key { hid, down });
+                        if down { self.keys.insert(hid) } else { self.keys.remove(&hid) };
+                    }
                 }
             }
             Ev::ShowHistory => {
@@ -206,9 +212,11 @@ impl Core {
                 let lay = self.sh.cfg.lock().unwrap().layout.clone();
                 self.net.send(&id, Msg::Layout(lay));
                 self.net.send(&id, self.net.peers_for(&id));
+                self.net.send(&id, Msg::Os(std::env::consts::OS.into()));
             }
             Ev::PeerDown(id) => {
                 if self.focus.as_ref().is_some_and(|f| f.dev == id) {
+                    self.mapper.reset();
                     self.keys.clear();
                     self.buttons.clear();
                     self.focus = None;
@@ -258,6 +266,15 @@ impl Core {
         }
     }
 
+    /// The user's mappings for driving `dev`, or the defaults for the two operating systems.
+    fn rules_for(&self, dev: &str) -> Vec<crate::keymap::Rule> {
+        if let Some(r) = self.sh.cfg.lock().unwrap().keymaps.get(dev) {
+            return r.clone();
+        }
+        let os = self.sh.online.lock().unwrap().get(dev).and_then(|o| o.os.clone());
+        crate::keymap::defaults(std::env::consts::OS, os.as_deref())
+    }
+
     fn save_layout(&self, l: Layout) {
         let mut c = self.sh.cfg.lock().unwrap();
         c.layout = l;
@@ -299,9 +316,14 @@ impl Core {
             }
             Msg::FileData { req, data } => self.net.answer(req, data),
             Msg::Peers(v) => self.net.learn(v),
+            Msg::Os(os) => {
+                if let Some(o) = self.sh.online.lock().unwrap().get_mut(&id) {
+                    o.os = Some(os.chars().take(16).collect());
+                }
+            }
             Msg::Forget(f) => self.net.forget(if f == self.sh.me { &id } else { &f }), // about me: the sender unpaired me
             Msg::ClipText(_) | Msg::ClipImage(_) | Msg::ClipFiles { .. } | Msg::FileOffer { .. } if !disabled => {
-                let _ = self.clip.send(crate::clip::Cmd::Remote(id, m));
+                let _ = self.clip.send(crate::clip::Cmd::Remote(id, crate::clip::nfc(m)));
             }
             _ => {}
         }

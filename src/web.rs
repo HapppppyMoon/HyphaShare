@@ -23,7 +23,9 @@ pub fn open_ui(sh: &Shared) {
     }
     #[cfg(windows)]
     let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(&url).spawn();
+    #[cfg(target_os = "linux")]
     let r = std::process::Command::new("xdg-open").arg(&url).spawn();
     if let Err(e) = r {
         crate::log!("open browser: {e} ({url})");
@@ -123,6 +125,28 @@ fn handle(mut req: Request, sh: &Arc<Shared>, net: &Arc<Net>, tx: &Sender<Ev>) {
             }
             json!({"ok": true})
         }
+        "/api/keymap" => {
+            // {id, rules} sets the mappings used when this keyboard drives `id`; {id} alone = back to the defaults
+            let id = v["id"].as_str().unwrap_or_default().to_string();
+            let mut c = sh.cfg.lock().unwrap();
+            if !c.trusted.contains_key(&id) {
+                json!({"error": "device_not_found"})
+            } else {
+                match serde_json::from_value::<Vec<crate::keymap::Rule>>(v["rules"].clone()) {
+                    Ok(r) if r.len() <= 64 && r.iter().all(|r| r.to.len() <= 4) => {
+                        c.keymaps.insert(id, r);
+                        c.save();
+                        json!({"ok": true})
+                    }
+                    _ if v["rules"].is_null() => {
+                        c.keymaps.remove(&id);
+                        c.save();
+                        json!({"ok": true})
+                    }
+                    _ => json!({"error": "bad_rules"}),
+                }
+            }
+        }
         "/api/forget" => {
             net.forget_all(v["id"].as_str().unwrap_or_default());
             json!({"ok": true})
@@ -165,10 +189,13 @@ fn handle(mut req: Request, sh: &Arc<Shared>, net: &Arc<Net>, tx: &Sender<Ev>) {
 fn state(sh: &Shared) -> Value {
     let c = sh.cfg.lock().unwrap();
     let online = sh.online.lock().unwrap();
-    let mut devices = vec![json!({"id": sh.me, "name": sh.name, "me": true, "online": true, "mons": *sh.my_mons.lock().unwrap()})];
+    let mut devices = vec![json!({"id": sh.me, "name": sh.name, "me": true, "online": true, "os": std::env::consts::OS, "mons": *sh.my_mons.lock().unwrap()})];
     for (id, p) in &c.trusted {
         let o = online.get(id);
-        devices.push(json!({"id": id, "name": p.name, "me": false, "online": o.is_some(), "ip": o.map(|o| o.ip.to_string()), "mons": o.map(|o| o.mons.clone()).unwrap_or_default()}));
+        let os = o.and_then(|o| o.os.clone());
+        let user = c.keymaps.get(id);
+        let keymap = user.cloned().unwrap_or_else(|| crate::keymap::defaults(std::env::consts::OS, os.as_deref()));
+        devices.push(json!({"id": id, "name": p.name, "me": false, "online": o.is_some(), "ip": o.map(|o| o.ip.to_string()), "os": os, "keymap": keymap, "keymap_default": user.is_none(), "mons": o.map(|o| o.mons.clone()).unwrap_or_default()}));
     }
     let nearby: Vec<Value> = sh
         .nearby
