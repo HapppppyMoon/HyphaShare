@@ -71,9 +71,123 @@ pub fn win_from_hid(hid: u16) -> Option<u16> {
     TABLE.iter().find(|e| e.0 == hid).map(|e| e.2)
 }
 
+/// One user key mapping: pressing `from` sends `to` (one key or a combination, held in order).
+/// `tap` = only a short press is mapped; a long press sends `from` itself (Caps Lock on a Mac).
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct Rule {
+    pub from: u16,
+    pub to: Vec<u16>,
+    #[serde(default)]
+    pub tap: bool,
+}
+
+const LCTRL: u16 = 0xE0;
+const LGUI: u16 = 0xE3;
+const RCTRL: u16 = 0xE4;
+const RGUI: u16 = 0xE7;
+const CAPS: u16 = 0x39;
+/// a press shorter than this counts as a tap (macOS switches input language the same way)
+pub const TAP_MS: u128 = 500;
+
+/// Mappings used until the user changes them. Shortcuts follow the keyboard in the user's hands:
+/// Command+C on a Mac keyboard copies on Windows, Ctrl+C on a PC keyboard copies on a Mac.
+pub fn defaults(mine: &str, peer: Option<&str>) -> Vec<Rule> {
+    let Some(peer) = peer else { return vec![] }; // an older version that does not say its OS
+    if (mine == "macos") == (peer == "macos") {
+        return vec![];
+    }
+    let r = |from, to| Rule { from, to: vec![to], tap: false };
+    let mut v = vec![r(LCTRL, LGUI), r(LGUI, LCTRL), r(RCTRL, RGUI), r(RGUI, RCTRL)];
+    if mine == "macos" {
+        v.push(Rule { from: CAPS, to: vec![HANGUL], tap: true }); // Mac users switch language with Caps Lock
+    }
+    v
+}
+
+/// Turns key presses on this keyboard into the presses sent to the peer.
+#[derive(Default)]
+pub struct Mapper {
+    /// a tap-only key that is down: (key, when, another key pressed since)
+    pending: Option<(u16, std::time::Instant, bool)>,
+    /// keys whose press was mapped, and what was sent for them
+    active: std::collections::HashMap<u16, Vec<u16>>,
+}
+
+impl Mapper {
+    pub fn key(&mut self, rules: &[Rule], hid: u16, down: bool, now: std::time::Instant) -> Vec<(u16, bool)> {
+        let mut out = Vec::new();
+        if down {
+            if let Some((p, _, used)) = &mut self.pending {
+                if *p == hid {
+                    return out; // key repeat while deciding
+                }
+                if !*used {
+                    *used = true; // used together with another key: it is a held key, not a tap
+                    out.push((*p, true));
+                }
+            }
+            match rules.iter().find(|r| r.from == hid) {
+                Some(r) if r.tap => self.pending = Some((hid, now, false)),
+                Some(r) => {
+                    out.extend(r.to.iter().map(|k| (*k, true)));
+                    self.active.insert(hid, r.to.clone());
+                }
+                None => out.push((hid, true)),
+            }
+        } else if self.pending.is_some_and(|p| p.0 == hid) {
+            let (_, at, used) = self.pending.take().unwrap();
+            let to = rules.iter().find(|r| r.from == hid).map(|r| r.to.clone()).unwrap_or_default();
+            if used {
+                out.push((hid, false));
+            } else if now.duration_since(at).as_millis() < TAP_MS && !to.is_empty() {
+                out.extend(to.iter().map(|k| (*k, true)));
+                out.extend(to.iter().rev().map(|k| (*k, false)));
+            } else {
+                out.extend([(hid, true), (hid, false)]);
+            }
+        } else if let Some(to) = self.active.remove(&hid) {
+            out.extend(to.iter().rev().map(|k| (*k, false)));
+        } else {
+            out.push((hid, false));
+        }
+        out
+    }
+
+    /// The keyboard moved to another device: forget half-finished presses.
+    pub fn reset(&mut self) {
+        *self = Mapper::default();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn mac_defaults_and_taps() {
+        assert!(defaults("windows", Some("linux")).is_empty() && defaults("macos", None).is_empty());
+        let rules = defaults("macos", Some("windows"));
+        let (mut m, t) = (Mapper::default(), Instant::now());
+        // Command+C -> Ctrl+C
+        assert_eq!(m.key(&rules, LGUI, true, t), vec![(LCTRL, true)]);
+        assert_eq!(m.key(&rules, 0x06, true, t), vec![(0x06, true)]);
+        assert_eq!(m.key(&rules, 0x06, false, t), vec![(0x06, false)]);
+        assert_eq!(m.key(&rules, LGUI, false, t), vec![(LCTRL, false)]);
+        // Caps Lock: short press = Hangul, long press = Caps Lock, with another key = Caps Lock held
+        assert!(m.key(&rules, CAPS, true, t).is_empty());
+        assert!(m.key(&rules, CAPS, true, t).is_empty()); // repeat
+        assert_eq!(m.key(&rules, CAPS, false, t + Duration::from_millis(100)), vec![(HANGUL, true), (HANGUL, false)]);
+        m.key(&rules, CAPS, true, t);
+        assert_eq!(m.key(&rules, CAPS, false, t + Duration::from_millis(900)), vec![(CAPS, true), (CAPS, false)]);
+        m.key(&rules, CAPS, true, t);
+        assert_eq!(m.key(&rules, 0x04, true, t), vec![(CAPS, true), (0x04, true)]);
+        assert_eq!(m.key(&rules, CAPS, false, t), vec![(CAPS, false)]);
+        // combination target
+        let combo = vec![Rule { from: 0x3A, to: vec![LCTRL, 0x2C], tap: false }];
+        assert_eq!(m.key(&combo, 0x3A, true, t), vec![(LCTRL, true), (0x2C, true)]);
+        assert_eq!(m.key(&combo, 0x3A, false, t), vec![(0x2C, false), (LCTRL, false)]);
+    }
     #[test]
     fn table_is_bijective() {
         for (i, a) in TABLE.iter().enumerate() {

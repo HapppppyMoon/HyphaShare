@@ -39,6 +39,13 @@ pub fn start(tx: Sender<Ev>) -> Result<Arc<dyn Platform>, String> {
     x11::X::start(tx)
 }
 
+#[cfg(target_os = "macos")]
+pub mod mac;
+#[cfg(target_os = "macos")]
+pub fn start(tx: Sender<Ev>) -> Result<Arc<dyn Platform>, String> {
+    mac::Mac::start(tx)
+}
+
 #[cfg(windows)]
 pub(crate) mod vclip;
 #[cfg(windows)]

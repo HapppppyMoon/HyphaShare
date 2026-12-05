@@ -11,6 +11,7 @@ No cables, no switch box. Push the cursor off a monitor edge and you are typing 
 [![build](https://github.com/HapppppyMoon/HyphaShare/actions/workflows/build.yml/badge.svg)](https://github.com/HapppppyMoon/HyphaShare/actions/workflows/build.yml)
 ![Ubuntu](https://img.shields.io/badge/Ubuntu-X11-E95420?logo=ubuntu&logoColor=white)
 ![Windows](https://img.shields.io/badge/Windows-x64%20%7C%20ARM64-0078D4?logo=windows&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-11%2B-000000?logo=apple&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-2024-000000?logo=rust&logoColor=white)
 ![License](https://img.shields.io/badge/license-GPL--3.0-3bb273)
 
@@ -49,6 +50,7 @@ Barrier and Deskflow treat each computer as **one rectangle attached on one side
 - 🎚️ **Per-device switch**: presenting from a laptop? Turn sharing off for just that one
 - 📜 **Clipboard history**: press Win+V (Windows) or Super+V (Ubuntu) to search and paste anything you copied on any device, images included
 - 🌐 **Korean & English**: the UI follows your system language
+- ⌨️ **Key mapping**: choose which key sends which, per device. Between a Mac and other systems, Command and Ctrl line up on their own and Caps Lock switches Korean/English like on the Mac
 - 🆓 **Free and open source** (GPL-3.0)
 
 ## 📦 Install
@@ -58,14 +60,16 @@ Barrier and Deskflow treat each computer as **one rectangle attached on one side
 | 🐧 Ubuntu (X11, x64) | [**hyphashare_amd64.deb**](https://github.com/HapppppyMoon/HyphaShare/releases/latest/download/hyphashare_amd64.deb) (open with Software Install, or `sudo apt install ./hyphashare_amd64.deb`) |
 | 🪟 Windows 10/11 x64 | [**HyphaShare-Setup-x64.exe**](https://github.com/HapppppyMoon/HyphaShare/releases/latest/download/HyphaShare-Setup-x64.exe) |
 | 🪟 Windows 10/11 ARM64 | [**HyphaShare-Setup-arm64.exe**](https://github.com/HapppppyMoon/HyphaShare/releases/latest/download/HyphaShare-Setup-arm64.exe) |
+| 🍎 macOS 11+ (Apple silicon & Intel) | [**HyphaShare-macOS.zip**](https://github.com/HapppppyMoon/HyphaShare/releases/latest/download/HyphaShare-macOS.zip) (unzip, then move HyphaShare to Applications) |
 
 Click a file to download the latest version. Older versions are on the [**Releases**](https://github.com/HapppppyMoon/HyphaShare/releases) page.
-Both installers set HyphaShare to start at login. The Windows one also adds a firewall rule.
+Every installer sets HyphaShare to start at login. The Windows one also adds a firewall rule.
 
 > [!NOTE]
-> The installers are not code-signed, so Windows may warn before running them.
+> The installers are not code-signed, so Windows and macOS may warn before running them.
 > - **"Windows protected your PC"** (SmartScreen): click **More info**, then **Run anyway**.
 > - **Download blocked in the browser**: open the download list, then choose **Keep** (Edge: **⋯ → Keep → Show more → Keep anyway**).
+> - **macOS says the developer cannot be verified**: right-click HyphaShare and choose **Open**. On first run, turn HyphaShare on under **System Settings → Privacy & Security → Accessibility** and **Input Monitoring**, then start it again.
 > - **Smart App Control blocks it with no Run button**: right-click the file → **Properties** → tick **Unblock** → **OK**, then run it again. If it is still blocked, Smart App Control has to be turned off in **Windows Security → App & browser control**.
 
 ## 🏁 Quick start
@@ -122,7 +126,7 @@ cargo check --target aarch64-pc-windows-msvc    # Windows compile check from Lin
 - [x] Ubuntu (X11), Windows x64 / ARM64
 - [x] Devices on other networks (Tailscale)
 - [ ] Windows service mode: control the lock screen and admin windows (testing)
-- [ ] macOS
+- [ ] macOS (testing)
 - [ ] Android
 - [ ] Wayland
 

@@ -28,6 +28,9 @@ pub enum Msg {
     Peers(Vec<(String, String, Option<std::net::IpAddr>)>),
     /// the user removed this device id: everyone drops it
     Forget(String),
+    /// the sender's operating system ("windows", "linux", "macos"); picks default key mappings.
+    /// New variants go at the end: older versions skip what they cannot decode.
+    Os(String),
 }
 
 /// Events into the core loop.

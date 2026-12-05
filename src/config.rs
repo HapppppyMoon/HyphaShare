@@ -38,6 +38,10 @@ pub struct Config {
     /// "dark" or "light" picked on the settings page; none = follow the system
     #[serde(default)]
     pub theme: Option<String>,
+    /// key mappings used while this device's keyboard drives a peer (peer id -> rules);
+    /// no entry = the defaults for the two operating systems
+    #[serde(default)]
+    pub keymaps: HashMap<String, Vec<crate::keymap::Rule>>,
 }
 
 pub fn dir(kind: fn() -> Option<PathBuf>) -> PathBuf {
@@ -107,6 +111,8 @@ pub struct Online {
     pub name: String,
     pub ip: IpAddr,
     pub mons: Vec<Mon>,
+    /// None until the device says (versions before 1.1.0 never do)
+    pub os: Option<String>,
 }
 
 /// State shared between core, network, clipboard and the settings page.

@@ -233,7 +233,13 @@ pub fn is_korean() -> bool {
         let lang = unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() };
         lang & 0x3ff == 0x12 // LANG_KOREAN
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        // apps started from Finder get no LANG; ask for the preferred languages instead
+        let out = std::process::Command::new("defaults").args(["read", "-g", "AppleLanguages"]).output();
+        out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).split(['(', ',', '"', '\n', ' ']).find(|s| !s.is_empty()).is_some_and(|s| s.starts_with("ko")))
+    }
+    #[cfg(target_os = "linux")]
     {
         ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|k| std::env::var(k).ok()).find(|v| !v.is_empty()).is_some_and(|v| v.starts_with("ko"))
     }
@@ -245,7 +251,8 @@ fn tray(sh: Arc<Shared>) {
     let menu = Menu::new();
     let ko = is_korean();
     let open = MenuItem::new(if ko { "배치·연결 설정 열기" } else { "Open layout & devices" }, true, None);
-    let hist = MenuItem::new(if ko { "클립보드 기록 (Win+V)" } else { "Clipboard history (Win+V)" }, true, None);
+    let keys = if cfg!(windows) { " (Win+V)" } else if cfg!(target_os = "linux") { " (Super+V)" } else { "" };
+    let hist = MenuItem::new(if ko { format!("클립보드 기록{keys}") } else { format!("Clipboard history{keys}") }, true, None);
     let auto = CheckMenuItem::new(if ko { "로그인 시 자동 실행" } else { "Start at login" }, true, autostart::is_on(), None);
     let quit = MenuItem::new(if ko { "종료" } else { "Quit" }, true, None);
     // in service mode Windows keeps it running: no login entry, and quitting would only restart it
@@ -261,6 +268,14 @@ fn tray(sh: Arc<Shared>) {
     if let Some(i) = icon {
         b = b.with_icon(i);
     }
+    #[cfg(target_os = "macos")]
+    let mtm = objc2::MainThreadMarker::new().expect("tray runs on the main thread");
+    #[cfg(target_os = "macos")]
+    {
+        // a menu-bar app: no Dock icon
+        let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+        app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Accessory);
+    }
     let _tray = b.build().map_err(|e| log!("tray icon unavailable: {e}"));
     loop {
         #[cfg(windows)]
@@ -271,6 +286,16 @@ fn tray(sh: Arc<Shared>) {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            // the menu bar icon only reacts while the app's events are processed
+            let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+            let mode = unsafe { objc2_foundation::NSDefaultRunLoopMode };
+            while let Some(ev) = app.nextEventMatchingMask_untilDate_inMode_dequeue(objc2_app_kit::NSEventMask::Any, Some(&objc2_foundation::NSDate::distantPast()), mode, true) {
+                app.sendEvent(&ev);
+            }
+            platform::mac::main_thread_work();
         }
         while let Ok(ev) = MenuEvent::receiver().try_recv() {
             if ev.id == *open.id() {
