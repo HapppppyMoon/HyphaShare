@@ -32,8 +32,6 @@ pub struct Core {
     mapper: crate::keymap::Mapper,
     /// keys and buttons a peer holds down here, released if it goes away mid-press
     remote_held: HashSet<(String, u16, bool)>,
-    /// diagnostics: the device whose cursor input was last applied or ignored here, and when
-    last_in: Option<(String, Instant, bool)>,
 }
 
 /// The .deb replaces the program file while the old one keeps running. When that happens,
@@ -57,16 +55,12 @@ fn now_ms() -> u64 {
 
 impl Core {
     pub fn new(sh: Arc<Shared>, net: Arc<Net>, plat: Arc<dyn Platform>, clip: Sender<crate::clip::Cmd>) -> Core {
-        Core { sh, net, plat, clip, focus: None, home: (0, 0), keys: HashSet::new(), buttons: HashSet::new(), injected: Instant::now(), key_logged: false, mapper: Default::default(), remote_held: HashSet::new(), last_in: None }
+        Core { sh, net, plat, clip, focus: None, home: (0, 0), keys: HashSet::new(), buttons: HashSet::new(), injected: Instant::now(), key_logged: false, mapper: Default::default(), remote_held: HashSet::new() }
     }
 
     pub fn run(mut self, rx: Receiver<Ev>) {
         while let Ok(ev) = rx.recv() {
-            // the escape watchdog sees what the loop is busy with and for how long
-            *crate::escape::BUSY_WITH.lock().unwrap() = ev.name();
-            crate::escape::BUSY_SINCE.store(now_ms().max(1), std::sync::atomic::Ordering::SeqCst);
             self.handle(ev);
-            crate::escape::BUSY_SINCE.store(0, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
@@ -122,9 +116,6 @@ impl Core {
                 return; // another app holds the mouse; stay here rather than lose the cursor
             }
         }
-        if self.focus.as_ref().map(|f| &f.dev) != Some(&dev) {
-            crate::log!("cursor -> {dev} at {p:?} (its monitors {:?})", self.mons_of(&dev));
-        }
         self.net.send(&dev, Msg::Move { x: p.0, y: p.1 });
         self.focus = Some(Focus { dev, pos: p });
     }
@@ -151,11 +142,6 @@ impl Core {
                 let (dev, cur) = (f.dev.clone(), f.pos);
                 let mons = self.mons_of(&dev);
                 if mons.is_empty() {
-                    // diagnostics: the cursor is on a device whose screens we do not know; motion goes nowhere
-                    if self.last_in.as_ref().is_none_or(|l| l.0 != "?mons") {
-                        self.last_in = Some(("?mons".into(), Instant::now(), false));
-                        crate::log!("cursor on {dev} but its monitors are unknown: mouse motion dropped");
-                    }
                     return;
                 }
                 match layout::step(&mons, cur, (dx, dy)) {
@@ -343,12 +329,6 @@ impl Core {
                     self.key_logged = true;
                     crate::log!("keyboard <- {id}");
                 }
-                if let Msg::Move { x, y } = m {
-                    if self.last_in.as_ref().is_none_or(|(d, t, _)| *d != id || t.elapsed() > Duration::from_secs(2)) {
-                        crate::log!("cursor <- {id} at ({x}, {y})");
-                    }
-                    self.last_in = Some((id.clone(), Instant::now(), true));
-                }
                 self.injected = Instant::now();
                 self.plat.inject(&m);
                 match m {
@@ -360,12 +340,6 @@ impl Core {
                     }
                     _ => {}
                 }
-            }
-            Msg::Move { .. } | Msg::Button { .. } | Msg::Wheel { .. } | Msg::Key { .. } => {
-                if self.last_in.as_ref().is_none_or(|(d, t, _)| *d != id || t.elapsed() > Duration::from_secs(2)) {
-                    crate::log!("input from {id} ignored: sharing is off for one of the two devices");
-                }
-                self.last_in = Some((id.clone(), Instant::now(), false));
             }
             Msg::FileRead { req, xfer, idx, offset, len } if !disabled => {
                 let (net, sh) = (self.net.clone(), self.sh.clone());

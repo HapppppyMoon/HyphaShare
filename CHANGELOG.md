@@ -2,6 +2,14 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.2.3
+
+### Fixed
+- On Windows, after handing the cursor to another device, that device's mouse or touchpad sometimes stopped working (the keyboard still typed). Every move is now measured from where the cursor really is, so a slip is corrected at once
+
+### Changed
+- Removed the automatic restart after HyphaShare stops responding for 3 seconds. Use the emergency escape keys if the cursor gets stuck
+
 ## 1.2.2
 
 ### Fixed

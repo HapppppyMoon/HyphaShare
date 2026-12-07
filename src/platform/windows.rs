@@ -52,9 +52,19 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
     }
     match wp as u32 {
         WM_MOUSEMOVE => {
-            let (dx, dy) = (i.pt.x - PARK_X.load(SeqCst), i.pt.y - PARK_Y.load(SeqCst));
+            // Measured from where the cursor really is, not from where it was parked: if the two
+            // ever differ (a move that raced the park, a park Windows ignored), a fixed offset was
+            // added to every later move and the cursor on the other device stuck at an edge.
+            let mut cur: POINT = unsafe { zeroed() };
+            unsafe { GetCursorPos(&mut cur) };
+            let (dx, dy) = (i.pt.x - cur.x, i.pt.y - cur.y);
             if dx != 0 || dy != 0 {
                 send(Ev::Delta(dx, dy));
+            }
+            // back to the park spot, so moves never pile up against a screen edge (like X11 does)
+            let (px, py) = (PARK_X.load(SeqCst), PARK_Y.load(SeqCst));
+            if (cur.x, cur.y) != (px, py) {
+                unsafe { SetCursorPos(px, py) };
             }
         }
         WM_LBUTTONDOWN => send(Ev::Button(1, true)),
@@ -289,23 +299,6 @@ fn send_input(inputs: &[INPUT]) {
     }
 }
 
-/// Diagnostics: Windows drops injected input without an error when the window in front runs as
-/// administrator (and the cursor may be hidden or held elsewhere). Say so, at most every 10 s.
-fn check_landed(x: i32, y: i32) {
-    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let mut cur: POINT = unsafe { zeroed() };
-    if unsafe { GetCursorPos(&mut cur) } == 0 || ((cur.x - x).abs() <= 2 && (cur.y - y).abs() <= 2) {
-        return;
-    }
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    if now.saturating_sub(LAST.swap(now, SeqCst)) >= 10 {
-        let mut ci: CURSORINFO = unsafe { zeroed() };
-        ci.cbSize = size_of::<CURSORINFO>() as u32;
-        let shown = unsafe { GetCursorInfo(&mut ci) } != 0 && ci.flags & CURSOR_SHOWING != 0;
-        crate::log!("injected move to ({x}, {y}) but the cursor is at ({}, {}); cursor shown: {shown}", cur.x, cur.y);
-    }
-}
-
 fn mouse(flags: u32, data: i32) -> INPUT {
     INPUT {
         r#type: INPUT_MOUSE,
@@ -474,7 +467,6 @@ impl Platform for Win {
                 mv.Anonymous.mi.dx = nx;
                 mv.Anonymous.mi.dy = ny;
                 send_input(&[mv]);
-                check_landed(x, y);
             }
             Msg::Button { b, down } => {
                 let (f, data) = match (b, down) {
