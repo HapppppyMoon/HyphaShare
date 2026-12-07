@@ -2,6 +2,11 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.2.0
+
+### New
+- New version notice: checks GitHub for a new release at start and every 6 hours, and tells you with a small window and a tray menu entry
+
 ## 1.1.1
 
 ### Fixed

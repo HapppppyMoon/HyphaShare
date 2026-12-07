@@ -1,6 +1,6 @@
 [package]
 name = "hyphashare"
-version = "1.1.1"
+version = "1.2.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 authors = ["HyphaShare"]
@@ -25,6 +25,7 @@ tiny_http = "0.12.0"
 # ksni = D-Bus tray on Linux, no GTK main loop needed
 tray-icon = { version = "0.27.0", default-features = false, features = ["ksni"] }
 unicode-normalization = "0.1.26"
+ureq = { version = "3", default-features = false, features = ["native-tls", "json"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 fuser = { version = "0.19", default-features = false }
@@ -74,7 +75,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [package.metadata.deb]
-depends = "libc6, libxkbcommon-x11-0"
+depends = "libc6, libxkbcommon-x11-0, libssl3"
 section = "utils"
 assets = [
   ["target/release/hyphashare", "usr/bin/", "755"],

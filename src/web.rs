@@ -13,7 +13,11 @@ const PAGE: &str = include_str!("../assets/ui.html");
 const ICON: &[u8] = include_bytes!("../assets/icon.png");
 
 pub fn open_ui(sh: &Shared) {
-    let url = format!("http://127.0.0.1:{UI_PORT}/#t={}", sh.token);
+    open_url(&format!("http://127.0.0.1:{UI_PORT}/#t={}", sh.token));
+}
+
+/// Open a page in the user's browser.
+pub fn open_url(url: &str) {
     #[cfg(windows)]
     if crate::platform::service::agent() {
         if let Err(e) = crate::platform::service::run_as_user(&format!("rundll32 url.dll,FileProtocolHandler {url}")) {
@@ -22,11 +26,11 @@ pub fn open_ui(sh: &Shared) {
         return;
     }
     #[cfg(windows)]
-    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", &url]).spawn();
+    let r = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
     #[cfg(target_os = "macos")]
-    let r = std::process::Command::new("open").arg(&url).spawn();
+    let r = std::process::Command::new("open").arg(url).spawn();
     #[cfg(target_os = "linux")]
-    let r = std::process::Command::new("xdg-open").arg(&url).spawn();
+    let r = std::process::Command::new("xdg-open").arg(url).spawn();
     if let Err(e) = r {
         crate::log!("open browser: {e} ({url})");
     }

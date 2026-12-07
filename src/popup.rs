@@ -39,7 +39,7 @@ struct Picker {
 
 /// The settings page's theme choice, else the system's (GNOME's setting on Ubuntu, where the
 /// window toolkit cannot tell).
-fn is_dark(sh: &Shared, ctx: &egui::Context) -> bool {
+pub fn is_dark(sh: &Shared, ctx: &egui::Context) -> bool {
     match sh.cfg.lock().unwrap().theme.as_deref() {
         Some(t) => t == "dark",
         None if cfg!(target_os = "linux") => std::process::Command::new("gsettings")

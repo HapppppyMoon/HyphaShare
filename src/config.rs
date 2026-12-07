@@ -42,6 +42,9 @@ pub struct Config {
     /// no entry = the defaults for the two operating systems
     #[serde(default)]
     pub keymaps: HashMap<String, Vec<crate::keymap::Rule>>,
+    /// the user said "later" to this release: no notice window for it again
+    #[serde(default)]
+    pub update_dismissed: Option<String>,
 }
 
 pub fn dir(kind: fn() -> Option<PathBuf>) -> PathBuf {
@@ -137,6 +140,8 @@ pub struct Shared {
     /// files this device offered: transfer id -> source file paths (in offer order)
     pub offers: Mutex<HashMap<u64, Vec<std::path::PathBuf>>>,
     pub net: std::sync::OnceLock<std::sync::Arc<crate::net::Net>>,
+    /// a newer release on GitHub, once found
+    pub new_version: Mutex<Option<String>>,
 }
 
 impl Shared {

@@ -11,6 +11,7 @@ mod layout;
 mod net;
 mod platform;
 mod proto;
+mod update;
 mod vfs;
 mod web;
 
@@ -97,6 +98,7 @@ fn main() {
         clip: Default::default(),
         offers: Default::default(),
         net: Default::default(),
+        new_version: Default::default(),
     });
     #[cfg(all(debug_assertions, target_os = "linux"))] // dev only: mount the remote-files folder with fake data
     if std::env::args().any(|a| a == "--vfs-selftest") {
@@ -118,6 +120,10 @@ fn main() {
     }
     // macOS: the clipboard window runs as its own process. A window's event loop can be made only
     // once per process there, and after it ends the menu bar icon no longer responds.
+    if let Some(i) = std::env::args().position(|a| a == "--notice") {
+        update::notice_window(&sh, &std::env::args().nth(i + 1).unwrap_or_default(), is_korean());
+        return;
+    }
     if std::env::args().any(|a| a == "--picker") {
         let (id, pos) = popup::show(&sh, is_korean());
         println!("{}", serde_json::json!({"id": id, "pos": pos}));
@@ -171,6 +177,7 @@ fn main() {
     if first_run {
         web::open_ui(&sh);
     }
+    update::start(sh.clone());
     tray(sh);
 }
 
@@ -300,7 +307,7 @@ fn tray(sh: Arc<Shared>) {
         let info = r.next_frame(&mut buf).ok()?;
         Icon::from_rgba(buf, info.width, info.height).ok()
     });
-    let mut b = TrayIconBuilder::new().with_menu(Box::new(menu)).with_tooltip("HyphaShare");
+    let mut b = TrayIconBuilder::new().with_menu(Box::new(menu.clone())).with_tooltip("HyphaShare");
     if let Some(i) = icon {
         b = b.with_icon(i);
     }
@@ -313,6 +320,8 @@ fn tray(sh: Arc<Shared>) {
         app.setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Accessory);
     }
     let _tray = b.build().map_err(|e| log!("tray icon unavailable: {e}"));
+    let get = MenuItem::new("", true, None); // put on top of the menu once a newer release is found
+    let mut get_shown = false;
     loop {
         #[cfg(windows)]
         unsafe {
@@ -333,8 +342,17 @@ fn tray(sh: Arc<Shared>) {
             }
             platform::mac::main_thread_work();
         }
+        if !get_shown {
+            if let Some(v) = sh.new_version.lock().unwrap().clone() {
+                get.set_text(if ko { format!("새 버전 {v} 받기") } else { format!("Get version {v}") });
+                let _ = menu.insert(&get, 0);
+                get_shown = true;
+            }
+        }
         while let Ok(ev) = MenuEvent::receiver().try_recv() {
-            if ev.id == *open.id() {
+            if ev.id == *get.id() {
+                web::open_url(update::RELEASES);
+            } else if ev.id == *open.id() {
                 web::open_ui(&sh);
             } else if ev.id == *hist.id() {
                 let _ = sh.show_history.0.send(());

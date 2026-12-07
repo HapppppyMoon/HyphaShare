@@ -51,6 +51,7 @@ Barrier and Deskflow treat each computer as **one rectangle attached on one side
 - 📜 **Clipboard history**: press Win+V (Windows) or Super+V (Ubuntu) to search and paste anything you copied on any device, images included
 - 🌐 **Korean & English**: the UI follows your system language
 - ⌨️ **Key mapping**: choose which key sends which, per device. Between a Mac and other systems, Command and Ctrl line up on their own and Caps Lock switches Korean/English like on the Mac
+- 🔔 **New version notice**: checks GitHub for a new release at start and every 6 hours, and tells you with a small window
 - 🆓 **Free and open source** (GPL-3.0)
 
 ## 📦 Install
