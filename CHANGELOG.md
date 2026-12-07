@@ -2,6 +2,13 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.1.1
+
+### Fixed
+- The cursor crosses only where the boxes touch on the layout, never jumping to a monitor that does not touch
+- Korean text in the macOS clipboard window showed as boxes
+- On macOS, the menu bar icon stopped responding after the clipboard window closed
+
 ## 1.1.0
 
 ### New

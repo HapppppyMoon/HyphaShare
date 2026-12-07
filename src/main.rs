@@ -116,6 +116,13 @@ fn main() {
         println!("cp ok={ok} contents match={same} root={}", roots[0].display());
         return;
     }
+    // macOS: the clipboard window runs as its own process. A window's event loop can be made only
+    // once per process there, and after it ends the menu bar icon no longer responds.
+    if std::env::args().any(|a| a == "--picker") {
+        let (id, pos) = popup::show(&sh, is_korean());
+        println!("{}", serde_json::json!({"id": id, "pos": pos}));
+        return;
+    }
     #[cfg(debug_assertions)] // dev only: look at the picker without the network side
     if std::env::args().any(|a| a == "--picker-preview") {
         popup::pick(&sh, is_korean());
@@ -226,6 +233,35 @@ fn agent() -> bool {
     false
 }
 
+/// Runs the clipboard window as a child process (macOS) and applies what the user picked there.
+#[cfg(target_os = "macos")]
+fn picker_process(sh: &Arc<Shared>) {
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if OPEN.swap(true, SeqCst) {
+        return; // already showing
+    }
+    let sh = sh.clone();
+    std::thread::spawn(move || {
+        let out = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg("--picker").stdin(std::process::Stdio::null()).output());
+        OPEN.store(false, SeqCst);
+        let out = match out {
+            Ok(o) => o,
+            Err(e) => return log!("history window: {e}"),
+        };
+        // shortcut: the window saves deletions itself, so reload; something copied while it was
+        // open can be lost from history then. Pass deletions back instead if that shows up.
+        *sh.history.lock().unwrap() = history::History::load();
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
+        if let (Some(x), Some(y)) = (v["pos"][0].as_f64(), v["pos"][1].as_f64()) {
+            popup::save_pos(&sh, [x as f32, y as f32]);
+        }
+        if let (Some(id), Some(c)) = (v["id"].as_u64(), sh.clip.get()) {
+            let _ = c.send(clip::Cmd::Pick { id, paste: true });
+        }
+    });
+}
+
 /// Tray menu follows the OS language; the settings page follows the browser language.
 pub fn is_korean() -> bool {
     #[cfg(windows)]
@@ -319,11 +355,14 @@ fn tray(sh: Arc<Shared>) {
         if sh.show_history.1.try_recv().is_ok() {
             while sh.show_history.1.try_recv().is_ok() {} // presses queued while it was open
             log!("history picker opening");
+            #[cfg(not(target_os = "macos"))]
             if let Some(id) = popup::pick(&sh, ko) {
                 if let Some(c) = sh.clip.get() {
                     let _ = c.send(clip::Cmd::Pick { id, paste: true });
                 }
             }
+            #[cfg(target_os = "macos")]
+            picker_process(&sh);
             while sh.show_history.1.try_recv().is_ok() {}
         }
         std::thread::sleep(Duration::from_millis(30));

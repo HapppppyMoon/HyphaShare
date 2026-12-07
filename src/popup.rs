@@ -16,6 +16,8 @@ const FONTS: &[(&str, u32)] = &[
     ("C:\\Windows\\Fonts\\malgun.ttf", 0),
     ("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", 1), // index 1 = KR
     ("/usr/share/fonts/truetype/nanum/NanumGothic.ttf", 0),
+    ("/System/Library/Fonts/AppleSDGothicNeo.ttc", 0), // every macOS has it; index 0 = Regular
+    ("/System/Library/Fonts/Supplemental/AppleGothic.ttf", 0),
 ];
 
 struct Picker {
@@ -383,7 +385,25 @@ pub fn fonts() -> egui::FontDefinitions {
 }
 
 /// Blocks until the picker closes; returns the history item the user picked.
+#[cfg_attr(target_os = "macos", allow(dead_code))] // macOS shows it from a child process
 pub fn pick(sh: &Arc<Shared>, ko: bool) -> Option<u64> {
+    let (id, pos) = show(sh, ko);
+    if let Some(p) = pos {
+        save_pos(sh, p);
+    }
+    id
+}
+
+pub fn save_pos(sh: &Shared, p: [f32; 2]) {
+    let mut c = sh.cfg.lock().unwrap();
+    if c.picker_pos != Some(p) {
+        c.picker_pos = Some(p);
+        c.save();
+    }
+}
+
+/// Shows the picker; returns the picked item and where the user left the window.
+pub fn show(sh: &Arc<Shared>, ko: bool) -> (Option<u64>, Option<[f32; 2]>) {
     let items = { let mut h = sh.history.lock().unwrap(); h.prune_missing(); h.items.clone() };
     let mut icon = None;
     let mut dec = png::Decoder::new(std::io::Cursor::new(&include_bytes!("../assets/icon.png")[..]));
@@ -440,14 +460,8 @@ pub fn pick(sh: &Arc<Shared>, ko: bool) -> Option<u64> {
     if let Err(e) = r {
         crate::log!("history window: {e}");
     }
-    if let Some(p) = *last_pos.lock().unwrap() {
-        let mut c = sh.cfg.lock().unwrap();
-        if c.picker_pos != Some(p) {
-            c.picker_pos = Some(p);
-            c.save();
-        }
-    }
-    *result.lock().unwrap()
+    let pos = *last_pos.lock().unwrap();
+    (*result.lock().unwrap(), pos)
 }
 
 pub fn image_of(png_bytes: &[u8]) -> Option<egui::ColorImage> {

@@ -157,7 +157,10 @@ pub fn route(
                     (ry + rh <= cy + tol, (cy - (ry + rh)).max(0.0), dist(pt.0, rx, rx + rw), (pt.0.clamp(rx, rx + rw), ry + rh))
                 }
             };
-            if !ok {
+            // only where the boxes touch: the user decides with box size and position which part of
+            // an edge leads on and which part is a wall, like real monitors on a desk
+            let tol = 0.25 * if matches!(side, Side::Left | Side::Right) { cw.min(rw) } else { ch.min(rh) };
+            if !ok || gap > tol || off > 0.0 {
                 continue;
             }
             let score = gap + off;
@@ -183,7 +186,7 @@ pub fn autoplace(l: &mut Layout, devs: &[(String, Vec<Mon>)]) -> bool {
         }
         let right = l.rects.values().map(|r| r[0] + r[2]).fold(f64::NEG_INFINITY, f64::max);
         let top = l.rects.values().map(|r| r[1]).fold(f64::INFINITY, f64::min);
-        let (bx, by) = if right.is_finite() { (right + 40.0, top) } else { (0.0, 0.0) };
+        let (bx, by) = if right.is_finite() { (right, top) } else { (0.0, 0.0) }; // touching, so the cursor can cross
         let mx = missing.iter().map(|m| m.x).min().unwrap();
         let my = missing.iter().map(|m| m.y).min().unwrap();
         for m in missing {
@@ -213,7 +216,7 @@ mod tests {
         lay.rects.insert(key("D", "DP-2"), [0.0, 108.0, 192.0, 108.0]);
         lay.rects.insert(key("D", "DP-0"), [192.0, 108.0, 192.0, 108.0]);
         lay.rects.insert(key("D", "HDMI-0"), [192.0, 0.0, 192.0, 108.0]);
-        lay.rects.insert(key("L2", "L2"), [40.0, 20.0, 140.0, 85.0]); // smaller, not touching anything
+        lay.rects.insert(key("L2", "L2"), [40.0, 20.0, 140.0, 85.0]); // smaller, a small gap to DP-2 and HDMI-0
         lay.rects.insert(key("L1", "L1"), [120.0, 230.0, 130.0, 80.0]); // under DP-2's right part and DP-0's left part
         (desk, l2, l1, lay)
     }
@@ -236,9 +239,11 @@ mod tests {
         assert_eq!(route(&devs, &lay, "L2", &l2[0], Side::Right, (2559, 800)).unwrap().0, "D");
         let (d, p) = route(&devs, &lay, "L2", &l2[0], Side::Down, (1000, 1599)).unwrap();
         assert!(d == "D" && desk[0].contains(p), "{p:?}");
-        // monitor1 bottom far right: laptop1 only partly below, still reachable (clamped)
-        let (d, p) = route(&devs, &lay, "D", &desk[1], Side::Down, (3800, 2159)).unwrap();
-        assert_eq!((d.as_str(), p.0), ("L1", 1919));
+        // monitor1 bottom: laptop1 is only under its left part; the right part is a wall
+        assert_eq!(route(&devs, &lay, "D", &desk[1], Side::Down, (2000, 2159)).unwrap().0, "L1");
+        assert!(route(&devs, &lay, "D", &desk[1], Side::Down, (3800, 2159)).is_none());
+        // monitor3 left below laptop2's bottom edge: not touching there, a wall (no jump to a far monitor)
+        assert!(route(&devs, &lay, "D", &desk[2], Side::Left, (1920, 1070)).is_none());
         // monitor3 right: nothing there -> wall
         assert!(route(&devs, &lay, "D", &desk[2], Side::Right, (3839, 500)).is_none());
         // disabled device is a wall: laptop1 is the only thing below monitor2
@@ -246,9 +251,9 @@ mod tests {
         let mut off = lay.clone();
         off.disabled.push("L1".into());
         assert!(route(&devs, &off, "D", &desk[0], Side::Down, (1500, 2159)).is_none());
-        // with laptop2 off, up from monitor2 falls to the next thing upward (monitor3), not a wall
+        // with laptop2 off, up from monitor2 is a wall: monitor3 is not above it
         off.disabled.push("L2".into());
-        assert_eq!(route(&devs, &off, "D", &desk[0], Side::Up, (900, 1080)).unwrap().0, "D");
+        assert!(route(&devs, &off, "D", &desk[0], Side::Up, (900, 1080)).is_none());
     }
 
     #[test]
@@ -259,8 +264,8 @@ mod tests {
         let devs = vec![("D".to_string(), desk.clone()), ("L2".to_string(), l2)];
         assert!(autoplace(&mut lay, &devs));
         // desktop keeps its own arrangement, placed right of the laptop
-        assert_eq!(lay.rects[&key("D", "DP-2")], [296.0, 108.0, 192.0, 108.0]);
-        assert_eq!(lay.rects[&key("D", "HDMI-0")], [488.0, 0.0, 192.0, 108.0]);
+        assert_eq!(lay.rects[&key("D", "DP-2")], [256.0, 108.0, 192.0, 108.0]);
+        assert_eq!(lay.rects[&key("D", "HDMI-0")], [448.0, 0.0, 192.0, 108.0]);
         assert!(!autoplace(&mut lay, &devs));
         // and the cursor can now leave the desktop toward the laptop
         let devs2: Vec<(&str, &[Mon])> = devs.iter().map(|(k, m)| (k.as_str(), m.as_slice())).collect();

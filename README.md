@@ -35,14 +35,14 @@ Barrier and Deskflow treat each computer as **one rectangle attached on one side
 |  | Barrier / Deskflow | **HyphaShare** |
 |---|---|---|
 | Where a laptop can sit | One side of the whole computer | **Next to any edge of any monitor** |
-| Ultrawide or mixed resolutions | Edges must line up | **Sizes are flexible, no dead zones** |
+| Ultrawide or mixed resolutions | Edges must line up | **Size and slide the boxes to choose which part of each edge crosses and which part is a wall** |
 | PrintScreen, Hangul/Hanja keys | Often break across operating systems | **Sent by physical key position** |
 | Clipboard | Garbled text, no images | **UTF-8 text, PNG images, files of any size** |
 
 ## 🚀 Features
 
 - 🖱️ **Keyboard & mouse**: any device can drive any other, including wheel and side buttons
-- 🗺️ **Per-monitor layout**: drag every monitor of every device into place; leave through any edge and you land on the nearest monitor in that direction
+- 🗺️ **Per-monitor layout**: drag every monitor of every device into place; the cursor crosses only where the boxes touch, just like monitors on your desk
 - 📋 **Clipboard**: text, images, files and folders of any size with ordinary copy and paste. Files travel only when you paste them into a file manager; pasted anywhere else you get their location as text
 - 🔐 **Secure**: pair once with a 6-digit code; every connection is encrypted with the Noise protocol
 - 📡 **Zero config**: devices on the same network find each other
