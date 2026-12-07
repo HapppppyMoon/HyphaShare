@@ -417,6 +417,13 @@ impl Net {
         Ok(())
     }
 
+    /// Close every session (the escape keys). Devices reconnect by themselves within seconds.
+    pub fn drop_all(&self) {
+        for p in self.peers.lock().unwrap().values() {
+            let _ = p.stream.shutdown(Shutdown::Both);
+        }
+    }
+
     pub fn send(&self, id: &str, m: Msg) {
         if let Some(p) = self.peers.lock().unwrap().get(id) {
             let _ = p.out.send(m);
@@ -569,8 +576,9 @@ impl Net {
 
     /// What to tell a newly connected device: every other paired device.
     pub fn peers_for(&self, to: &str) -> Msg {
-        let online = self.sh.online.lock().unwrap();
+        // settings before online, like everywhere else: the opposite order deadlocked against the settings page
         let c = self.sh.cfg.lock().unwrap();
+        let online = self.sh.online.lock().unwrap();
         Msg::Peers(c.trusted.iter().filter(|(id, _)| *id != to).map(|(id, p)| (p.pk.clone(), p.name.clone(), online.get(id).map(|o| o.ip))).collect())
     }
 
@@ -639,6 +647,52 @@ mod tests {
 
     fn keypair() -> snow::Keypair {
         snow::Builder::new(NOISE.parse().unwrap()).generate_keypair().unwrap()
+    }
+
+    /// The settings page refreshing while a device connects must not lock up the app
+    /// (it did once: each side waited for the lock the other held).
+    #[test]
+    fn settings_page_and_new_connection_do_not_deadlock() {
+        let mut cfg = Config::default();
+        cfg.trusted.insert("peer".into(), Peer { pk: "00".repeat(32), name: "peer".into() });
+        let dir = std::env::temp_dir().join(format!("hs-deadlock-{}", std::process::id()));
+        let sh = Arc::new(Shared {
+            me: "me".into(),
+            name: "me".into(),
+            token: String::new(),
+            cfg: Mutex::new(cfg),
+            my_mons: Mutex::default(),
+            nearby: Mutex::default(),
+            online: Mutex::new(HashMap::from([("peer".to_string(), Online { name: "peer".into(), ip: "127.0.0.1".parse().unwrap(), mons: vec![], os: None })])),
+            pair_code: Mutex::default(),
+            pair_wait: Mutex::default(),
+            pair_msg: Mutex::default(),
+            history: Mutex::new(crate::history::History::at(dir.clone())),
+            show_history: unbounded(),
+            clip: Default::default(),
+            offers: Default::default(),
+            net: Default::default(),
+            new_version: Default::default(),
+        });
+        let (tx, _rx) = unbounded();
+        let net = Arc::new(Net { sh: sh.clone(), tx, peers: Mutex::default(), dialing: Mutex::default(), epoch: Mutex::new(0), data_links: Mutex::default(), pending: Mutex::default(), pair_fails: Mutex::default(), heard: Mutex::default() });
+        let (done, finished) = unbounded();
+        let (d1, s1) = (done.clone(), sh.clone());
+        thread::spawn(move || {
+            for _ in 0..20_000 {
+                crate::web::state(&s1); // the settings page asks every second
+            }
+            let _ = d1.send(());
+        });
+        thread::spawn(move || {
+            for _ in 0..20_000 {
+                net.peers_for("x"); // what the app tells a device that just connected
+            }
+            let _ = done.send(());
+        });
+        let both = finished.recv_timeout(Duration::from_secs(20)).is_ok() && finished.recv_timeout(Duration::from_secs(20)).is_ok();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(both, "deadlock: the settings page and a new connection waited for each other");
     }
 
     #[test]

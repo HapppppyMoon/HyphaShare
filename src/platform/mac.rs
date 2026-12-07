@@ -96,6 +96,11 @@ fn on_event(ty: CGEventType, e: &CGEvent) -> CallbackResult {
     if e.get_integer_value_field(EventField::EVENT_SOURCE_USER_DATA) == MAGIC {
         return CallbackResult::Keep; // our own replay of a peer's input
     }
+    if let Some((h, down)) = key_of(ty, e) {
+        if crate::escape::key(h, down) {
+            return CallbackResult::Drop;
+        }
+    }
     let grabbed = GRABBED.load(SeqCst);
     let dx = e.get_integer_value_field(EventField::MOUSE_EVENT_DELTA_X) as i32;
     let dy = e.get_integer_value_field(EventField::MOUSE_EVENT_DELTA_Y) as i32;
@@ -133,26 +138,28 @@ fn on_event(ty: CGEventType, e: &CGEvent) -> CallbackResult {
                 send(Ev::Wheel(-x * 12, y * 12));
             }
         }
-        KeyDown | KeyUp => {
-            let code = e.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
-            if let Some(h) = hid_of(code) {
-                send(Ev::Key(h, matches!(ty, KeyDown)));
-            }
-        }
-        FlagsChanged => {
-            let code = e.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
-            if code == 0x39 {
-                // shortcut: Caps Lock is reported once per state change; press/release is inferred
-                // by alternating. Check on a Mac whether release events arrive.
-                let down = !CAPS_DOWN.fetch_xor(true, SeqCst);
-                send(Ev::Key(0x39, down));
-            } else if let (Some(h), Some(bit)) = (hid_of(code), modifier_bit(code)) {
-                send(Ev::Key(h, e.get_flags().bits() & bit != 0));
+        KeyDown | KeyUp | FlagsChanged => {
+            if let Some((h, down)) = key_of(ty, e) {
+                send(Ev::Key(h, down));
             }
         }
         _ => return CallbackResult::Keep,
     }
     CallbackResult::Drop // the cursor is on another device
+}
+
+/// A key event as (HID usage, pressed). Read once per event: Caps Lock state is tracked here.
+fn key_of(ty: CGEventType, e: &CGEvent) -> Option<(u16, bool)> {
+    use CGEventType::*;
+    let code = e.get_integer_value_field(EventField::KEYBOARD_EVENT_KEYCODE) as u16;
+    match ty {
+        KeyDown | KeyUp => hid_of(code).map(|h| (h, matches!(ty, KeyDown))),
+        // shortcut: Caps Lock is reported once per state change; press/release is inferred
+        // by alternating. Check on a Mac whether release events arrive.
+        FlagsChanged if code == 0x39 => Some((0x39, !CAPS_DOWN.fetch_xor(true, SeqCst))),
+        FlagsChanged => Some((hid_of(code)?, e.get_flags().bits() & modifier_bit(code)? != 0)),
+        _ => None,
+    }
 }
 
 fn tap_thread() {

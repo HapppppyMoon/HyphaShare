@@ -83,6 +83,9 @@ Barrier나 Deskflow는 컴퓨터 한 대를 **사각형 하나로 보고 한쪽 
 > [!WARNING]
 > Barrier, ClipCascade 같은 프로그램은 먼저 종료하세요. 같은 입력과 클립보드를 잡으려고 서로 충돌합니다.
 
+> [!TIP]
+> 커서가 먹통이 되면 지금 쓰는 키보드에서 **Ctrl+Alt+Shift+Esc**(맥: Control+Option+Shift+Esc)를 누르세요. 커서가 돌아오고 모든 기기가 다시 연결됩니다. 키는 설정 화면에서 바꿀 수 있습니다.
+
 ## 🔗 Tailscale과 함께 쓰기
 
 기기들이 같은 [Tailscale](https://tailscale.com) 네트워크에 있으면, 서로 다른 와이파이에 있어도 근처 기기로 자동으로 나타납니다. 주소를 입력할 필요 없이 같은 공유기에 있을 때처럼 끌어 놓아 연결하면 됩니다.

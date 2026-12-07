@@ -45,6 +45,13 @@ pub struct Config {
     /// the user said "later" to this release: no notice window for it again
     #[serde(default)]
     pub update_dismissed: Option<String>,
+    /// the emergency escape combination (HID usages)
+    #[serde(default = "default_escape")]
+    pub escape_keys: Vec<u16>,
+}
+
+fn default_escape() -> Vec<u16> {
+    crate::escape::DEFAULT_KEYS.to_vec()
 }
 
 pub fn dir(kind: fn() -> Option<PathBuf>) -> PathBuf {
@@ -67,6 +74,7 @@ impl Config {
             let kp = snow::Builder::new(NOISE.parse().unwrap()).generate_keypair().unwrap();
             c.private_key = hex::encode(kp.private);
             c.public_key = hex::encode(kp.public);
+            c.escape_keys = default_escape(); // a fresh config is not read through serde's defaults
             c.save();
         }
         c

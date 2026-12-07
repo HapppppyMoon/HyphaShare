@@ -83,6 +83,9 @@ Every installer sets HyphaShare to start at login. The Windows one also adds a f
 > [!WARNING]
 > Quit Barrier, ClipCascade and similar tools first. They grab the same input and clipboard.
 
+> [!TIP]
+> If the cursor ever gets stuck, press **Ctrl+Alt+Shift+Esc** (Control+Option+Shift+Esc on a Mac) on the keyboard in your hands. The cursor comes back and every device reconnects. You can change the keys on the settings page.
+
 ## 🔗 Works with Tailscale
 
 Devices on the same [Tailscale](https://tailscale.com) network show up as nearby devices even on different Wi-Fi networks. No addresses to type: drag one next to a monitor and enter the code, just like on your home network.

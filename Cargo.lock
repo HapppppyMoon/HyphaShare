@@ -1716,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "hyphashare"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "arboard",
  "core-foundation 0.10.1",

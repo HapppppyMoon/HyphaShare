@@ -2,6 +2,18 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.2.1
+
+### New
+- Emergency escape keys: if the cursor gets stuck, Ctrl+Alt+Shift+Esc (Control+Option+Shift+Esc on a Mac) brings it back and reconnects every device. Change the keys on the settings page
+- If HyphaShare stops responding for 3 seconds, it frees the cursor and restarts itself
+
+### Fixed
+- The app could freeze when a device connected while the settings page was open
+- Keys a disconnected device held down (Ctrl and the like) stayed pressed
+- The update check retries a minute later when it fails right after startup
+- Log lines are no longer lost when the computer is switched off hard
+
 ## 1.2.0
 
 ### New

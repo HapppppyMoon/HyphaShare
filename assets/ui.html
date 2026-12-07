@@ -81,6 +81,10 @@
   .km .x { border:none; color:var(--dim); padding:2px 4px; }
   .km .row { margin-top:8px; align-items:center; } .km .sp { flex:1; }
   .km .picks { display:flex; gap:4px; flex-wrap:wrap; margin-top:6px; color:var(--muted); font-size:12px; align-items:center; }
+  .esc { display:flex; gap:6px; align-items:center; }
+  .esc kbd { flex:1; font:13px system-ui; padding:4px 8px; border:1px solid var(--line); border-bottom-width:2px; border-radius:5px; background:var(--bg); cursor:pointer; }
+  .esc kbd.cap { border-color:var(--accent); color:var(--accent); }
+  .esc-note { color:var(--dim); font-size:12px; }
   #overlay { position:fixed; inset:0; background:rgba(31,41,51,.6); display:flex; align-items:center; justify-content:center; }
   #overlay[hidden] { display:none; }
   #overlay div { background:var(--card); border-radius:10px; padding:32px 48px; text-align:center; }
@@ -96,6 +100,9 @@
     <h2 data-t="paired"></h2>
     <ul id="devs"></ul>
     <div id="msg" role="status"></div>
+    <h2 data-t="esc_title"></h2>
+    <div class="esc"><kbd id="esc_keys"></kbd><button id="esc_default" data-t="km_default"></button></div>
+    <div class="esc-note" data-t="esc_note"></div>
     <section id="clips">
       <h2 data-t="hist_settings"></h2>
       <div class="hset">
@@ -126,6 +133,7 @@ const I18N = {
     keymap: 'Key mapping', km_note: 'Used when this keyboard drives {name}', km_tap: 'Tap only', km_add: '+ Add',
     km_default: 'Defaults', km_press: 'Press keys…', km_none: 'No mappings: keys go as they are.', km_saved: 'Key mapping saved',
     km_pick: 'Keys not on this keyboard:', km_hangul: 'Korean/English', km_hanja: 'Hanja', km_right: 'Right ', bad_rules: 'Could not save the key mapping',
+    esc_title: 'Emergency escape keys', esc_note: 'If the cursor gets stuck, press these on the keyboard in your hands: the cursor comes back and every device reconnects. Click to change.', esc_saved: 'Escape keys saved',
   },
   ko: {
     paired: '연결된 기기', nearby: '근처 기기', ok: '확인',
@@ -141,6 +149,7 @@ const I18N = {
     keymap: '키 매핑', km_note: '이 기기의 키보드로 {name}을(를) 조작할 때 적용됩니다', km_tap: '짧게만', km_add: '+ 추가',
     km_default: '기본값', km_press: '키를 누르세요…', km_none: '매핑 없음: 키를 그대로 보냅니다.', km_saved: '키 매핑을 저장했습니다',
     km_pick: '이 키보드에 없는 키:', km_hangul: '한/영', km_hanja: '한자', km_right: '오른쪽 ', bad_rules: '키 매핑을 저장하지 못했습니다',
+    esc_title: '비상 탈출 키', esc_note: '커서가 먹통이 되면 지금 쓰는 키보드에서 이 키를 누르세요. 커서가 돌아오고 모든 기기가 다시 연결됩니다. 눌러서 바꿀 수 있습니다.', esc_saved: '비상 탈출 키를 저장했습니다',
   },
 };
 // the page follows the system language unless the user picked one with the header button
@@ -480,6 +489,33 @@ function kmCaptureDone(seq) {
   if (km.rules[c.i].from == null) km.rules.splice(c.i, 1); // added, then nothing pressed
   renderLists();
 }
+// capturing the escape keys: {held, seq} while waiting
+let escCap = null;
+function escDone(seq) {
+  escCap = null;
+  if (seq.length) api('escape_keys', { keys: seq.slice(0, 4) }).then(res => { $('msg').textContent = t(res.error || 'esc_saved'); });
+  renderEsc(seq.length ? seq : null);
+}
+function renderEsc(keys) {
+  const k = $('esc_keys');
+  k.className = escCap ? 'cap' : '';
+  k.textContent = escCap ? t('km_press') : (keys || S?.escape_keys || []).map(h => keyName(h, S?.devices[0]?.os)).join(' + ');
+}
+$('esc_keys').onclick = () => { escCap = { held: new Set(), seq: [] }; renderEsc(); };
+$('esc_default').onclick = () => api('escape_keys', {}).then(res => { $('msg').textContent = t(res.error || 'esc_saved'); });
+addEventListener('keydown', e => {
+  if (!escCap) return;
+  e.preventDefault(); e.stopPropagation();
+  const h = HID[e.code];
+  if (h == null) return;
+  escCap.held.add(h); if (!escCap.seq.includes(h)) escCap.seq.push(h);
+}, true);
+addEventListener('keyup', e => {
+  if (!escCap) return;
+  e.preventDefault(); e.stopPropagation();
+  escCap.held.delete(HID[e.code]);
+  if (!escCap.held.size && escCap.seq.length) escDone(escCap.seq);
+}, true);
 addEventListener('keydown', e => {
   if (!km?.cap) return;
   e.preventDefault(); e.stopPropagation();
@@ -555,6 +591,7 @@ function renderLists() {
     });
     $('nearby').replaceChildren(...near);
   }
+  if (!escCap) renderEsc();
   $('msg').textContent = pairMsg(S.pair_msg);
   $('overlay').hidden = !S.pair_code;
   $('shown').textContent = S.pair_code || '';

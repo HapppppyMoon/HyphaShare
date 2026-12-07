@@ -151,6 +151,22 @@ fn handle(mut req: Request, sh: &Arc<Shared>, net: &Arc<Net>, tx: &Sender<Ev>) {
                 }
             }
         }
+        "/api/escape_keys" => {
+            // {keys: [...]} sets the escape combination; {} = back to the default
+            let keys = match v["keys"].as_array() {
+                Some(a) => a.iter().filter_map(|k| k.as_u64().map(|k| k as u16)).collect::<Vec<u16>>(),
+                None => crate::escape::DEFAULT_KEYS.to_vec(),
+            };
+            if keys.is_empty() || keys.len() > 4 {
+                json!({"error": "bad_rules"})
+            } else {
+                crate::escape::set_keys(&keys);
+                let mut c = sh.cfg.lock().unwrap();
+                c.escape_keys = keys;
+                c.save();
+                json!({"ok": true})
+            }
+        }
         "/api/forget" => {
             net.forget_all(v["id"].as_str().unwrap_or_default());
             json!({"ok": true})
@@ -190,7 +206,7 @@ fn handle(mut req: Request, sh: &Arc<Shared>, net: &Arc<Net>, tx: &Sender<Ev>) {
     let _ = req.respond(Response::from_string(out.to_string()).with_header(header("Content-Type", "application/json")));
 }
 
-fn state(sh: &Shared) -> Value {
+pub(crate) fn state(sh: &Shared) -> Value {
     let c = sh.cfg.lock().unwrap();
     let online = sh.online.lock().unwrap();
     let mut devices = vec![json!({"id": sh.me, "name": sh.name, "me": true, "online": true, "os": std::env::consts::OS, "mons": *sh.my_mons.lock().unwrap()})];
@@ -219,6 +235,7 @@ fn state(sh: &Shared) -> Value {
         "pair_waiting": sh.pair_wait.lock().unwrap().is_some(),
         "pair_msg": sh.pair_msg.lock().unwrap().clone(),
         "hist_cfg": c.history,
+        "escape_keys": c.escape_keys,
         "hist_total": sh.history.lock().unwrap().items.len(),
         "history": sh.history.lock().unwrap().items.iter().take(5).cloned().collect::<Vec<_>>(),
     })

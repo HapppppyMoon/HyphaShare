@@ -53,4 +53,28 @@ pub enum Ev {
     Net(String, Msg),
     SetLayout(Layout),
     Tick,
+    /// the escape keys were pressed: take the cursor back and drop every connection
+    Escape,
+}
+
+impl Ev {
+    /// For the log when the core loop hangs on one.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Ev::LocalMotion { .. } => "LocalMotion",
+            Ev::Delta(..) => "Delta",
+            Ev::Button(..) => "Button",
+            Ev::Wheel(..) => "Wheel",
+            Ev::Key(..) => "Key",
+            Ev::ClipChanged => "ClipChanged",
+            Ev::ShowHistory => "ShowHistory",
+            Ev::ClipOut(_) => "ClipOut",
+            Ev::PeerUp(_) => "PeerUp",
+            Ev::PeerDown(_) => "PeerDown",
+            Ev::Net(..) => "Net",
+            Ev::SetLayout(_) => "SetLayout",
+            Ev::Tick => "Tick",
+            Ev::Escape => "Escape",
+        }
+    }
 }

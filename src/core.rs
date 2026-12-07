@@ -30,24 +30,19 @@ pub struct Core {
     /// one log line per cursor hand-over saying where keys go (diagnostics)
     key_logged: bool,
     mapper: crate::keymap::Mapper,
+    /// keys and buttons a peer holds down here, released if it goes away mid-press
+    remote_held: HashSet<(String, u16, bool)>,
 }
 
 /// The .deb replaces the program file while the old one keeps running. When that happens,
 /// start the new version in place, so installing a .deb is all a reinstall takes.
 #[cfg(target_os = "linux")]
 fn restart_if_updated() {
-    use std::os::unix::process::CommandExt;
     let Ok(target) = std::fs::read_link("/proc/self/exe") else { return };
     let Some(path) = target.to_str().and_then(|p| p.strip_suffix(" (deleted)")) else { return };
     if std::path::Path::new(path).exists() {
         crate::log!("new version installed, restarting");
-        // a new process, not exec: the tray icon is keyed by process id, and reusing the
-        // same id leaves a duplicate icon behind. The child waits for our ports to free up.
-        let r = std::process::Command::new(path).args(std::env::args_os().skip(1)).env("HYPHASHARE_RESTART", "1").process_group(0).spawn();
-        match r {
-            Ok(_) => std::process::exit(0),
-            Err(e) => crate::log!("restart failed: {e}"),
-        }
+        crate::restart_with(std::path::Path::new(path));
     }
 }
 
@@ -60,12 +55,16 @@ fn now_ms() -> u64 {
 
 impl Core {
     pub fn new(sh: Arc<Shared>, net: Arc<Net>, plat: Arc<dyn Platform>, clip: Sender<crate::clip::Cmd>) -> Core {
-        Core { sh, net, plat, clip, focus: None, home: (0, 0), keys: HashSet::new(), buttons: HashSet::new(), injected: Instant::now(), key_logged: false, mapper: Default::default() }
+        Core { sh, net, plat, clip, focus: None, home: (0, 0), keys: HashSet::new(), buttons: HashSet::new(), injected: Instant::now(), key_logged: false, mapper: Default::default(), remote_held: HashSet::new() }
     }
 
     pub fn run(mut self, rx: Receiver<Ev>) {
         while let Ok(ev) = rx.recv() {
+            // the escape watchdog sees what the loop is busy with and for how long
+            *crate::escape::BUSY_WITH.lock().unwrap() = ev.name();
+            crate::escape::BUSY_SINCE.store(now_ms().max(1), std::sync::atomic::Ordering::SeqCst);
             self.handle(ev);
+            crate::escape::BUSY_SINCE.store(0, std::sync::atomic::Ordering::SeqCst);
         }
     }
 
@@ -214,7 +213,25 @@ impl Core {
                 self.net.send(&id, self.net.peers_for(&id));
                 self.net.send(&id, Msg::Os(std::env::consts::OS.into()));
             }
+            Ev::Escape => {
+                self.release_remote();
+                self.keys.clear();
+                self.buttons.clear();
+                self.focus = None;
+                self.net.drop_all();
+                crate::escape::acked();
+            }
             Ev::PeerDown(id) => {
+                // a device that was typing here vanished: let go of what it held down
+                for (dev, k, key) in std::mem::take(&mut self.remote_held) {
+                    if dev != id {
+                        self.remote_held.insert((dev, k, key));
+                    } else if key {
+                        self.plat.inject(&Msg::Key { hid: k, down: false });
+                    } else {
+                        self.plat.inject(&Msg::Button { b: k as u8, down: false });
+                    }
+                }
                 if self.focus.as_ref().is_some_and(|f| f.dev == id) {
                     self.mapper.reset();
                     self.keys.clear();
@@ -308,6 +325,15 @@ impl Core {
                 if self.focus.is_none() {
                     self.injected = Instant::now();
                     self.plat.inject(&m);
+                    match m {
+                        Msg::Key { hid, down } => {
+                            if down { self.remote_held.insert((id.clone(), hid, true)) } else { self.remote_held.remove(&(id.clone(), hid, true)) };
+                        }
+                        Msg::Button { b, down } => {
+                            if down { self.remote_held.insert((id.clone(), b as u16, false)) } else { self.remote_held.remove(&(id.clone(), b as u16, false)) };
+                        }
+                        _ => {}
+                    }
                 }
             }
             Msg::FileRead { req, xfer, idx, offset, len } if !disabled => {

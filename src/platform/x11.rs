@@ -171,13 +171,15 @@ impl X {
                 },
                 Event::ButtonRelease(b) if grabbed && !(4..=7).contains(&b.detail) => send(Ev::Button(b.detail, false)),
                 Event::KeyPress(k) if !grabbed && k.detail == self.v_key && u16::from(k.state) & u16::from(ModMask::M4) != 0 => send(Ev::ShowHistory),
+                // keys reach us only while grabbed, which is when the escape keys matter
                 Event::KeyPress(k) if grabbed => {
-                    if let Some(h) = self.hid_of(k.detail) {
+                    if let Some(h) = self.hid_of(k.detail).filter(|h| !crate::escape::key(*h, true)) {
                         send(Ev::Key(h, true))
                     }
                 }
                 Event::KeyRelease(k) if grabbed => {
                     if let Some(h) = self.hid_of(k.detail) {
+                        crate::escape::key(h, false);
                         send(Ev::Key(h, false))
                     }
                 }

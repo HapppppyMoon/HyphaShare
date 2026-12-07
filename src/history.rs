@@ -113,7 +113,7 @@ impl History {
         History::at(temp_home())
     }
 
-    fn at(dir: PathBuf) -> History {
+    pub(crate) fn at(dir: PathBuf) -> History {
         // history lives until reboot only, so it cannot pile up on disk
         let mark = dir.join("boot");
         if !same_boot(&std::fs::read_to_string(&mark).unwrap_or_default()) {

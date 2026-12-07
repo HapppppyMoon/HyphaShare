@@ -110,6 +110,12 @@ fn history_hotkey(k: &KBDLLHOOKSTRUCT, down: bool) -> bool {
 
 unsafe extern "system" fn kbd_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let k = unsafe { &*(lp as *const KBDLLHOOKSTRUCT) };
+    if code >= 0 && k.flags & LLKHF_INJECTED == 0 {
+        let down = matches!(wp as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+        if hid_from_vk(k.vkCode, k.scanCode, k.flags).is_some_and(|h| crate::escape::key(h, down)) {
+            return 1;
+        }
+    }
     let ours = k.flags & LLKHF_INJECTED == 0 || k.dwExtraInfo == MAGIC;
     if code >= 0 && ours && !GRABBED.load(SeqCst) && k.vkCode != 0xE8 && history_hotkey(k, matches!(wp as u32, WM_KEYDOWN | WM_SYSKEYDOWN)) {
         return 1;

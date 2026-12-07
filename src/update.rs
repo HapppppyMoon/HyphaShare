@@ -1,4 +1,4 @@
-//! New release notice: checks GitHub for a newer version at start and every 6 hours, then shows
+//! New release notice: checks GitHub for a newer version at start and every 6 hours (a minute after a failure), then shows
 //! a small window (its own process, like the macOS clipboard window) and a tray menu entry.
 use crate::config::Shared;
 use eframe::egui;
@@ -30,9 +30,12 @@ fn latest() -> Result<String, String> {
 
 pub fn start(sh: Arc<Shared>) {
     std::thread::spawn(move || {
+        let mut fails = 0u32;
         loop {
+            let mut wait = Duration::from_secs(6 * 3600);
             match latest() {
                 Ok(tag) => {
+                    fails = 0;
                     if let Some(v) = newer(&tag) {
                         let first = sh.new_version.lock().unwrap().replace(v.clone()).as_deref() != Some(v.as_str());
                         let dismissed = sh.cfg.lock().unwrap().update_dismissed.as_deref() == Some(v.as_str());
@@ -42,9 +45,15 @@ pub fn start(sh: Arc<Shared>) {
                         }
                     }
                 }
-                Err(e) => crate::log!("update check: {e}"), // offline or GitHub blocked: try again later
+                Err(e) => {
+                    // right after boot the network is often not up yet: try again in a minute, then
+                    // back off (a network that blocks GitHub would otherwise be asked every minute)
+                    wait = wait.min(Duration::from_secs(60 << fails.min(8)));
+                    fails += 1;
+                    crate::log!("update check: {e}; again in {} min", wait.as_secs() / 60);
+                }
             }
-            std::thread::sleep(Duration::from_secs(6 * 3600));
+            std::thread::sleep(wait);
         }
     });
 }

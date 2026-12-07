@@ -4,6 +4,7 @@ mod clip;
 mod config;
 mod core;
 mod drag;
+mod escape;
 mod history;
 mod popup;
 mod keymap;
@@ -32,6 +33,34 @@ pub fn logline(s: String) {
     if let Some(f) = LOG.lock().unwrap().as_mut() {
         let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         let _ = writeln!(f, "{t} {s}");
+        let _ = f.sync_data(); // on disk at once: a device switched off after a hang keeps its last lines
+    }
+}
+
+/// Start a fresh copy of HyphaShare and end this one (escape from a hang).
+pub fn restart() {
+    #[cfg(windows)]
+    if platform::service::agent() {
+        log!("restarting (the service starts a new copy)");
+        std::process::exit(1);
+    }
+    match std::env::current_exe() {
+        Ok(exe) => restart_with(&exe),
+        Err(e) => log!("restart failed: {e}"),
+    }
+}
+
+pub fn restart_with(exe: &std::path::Path) {
+    log!("restarting");
+    let mut c = std::process::Command::new(exe);
+    c.args(std::env::args_os().skip(1)).env("HYPHASHARE_RESTART", "1"); // the new copy waits for our ports
+    // a new process, not exec: the tray icon is keyed by process id, and reusing the
+    // same id leaves a duplicate icon behind
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
+    match c.spawn() {
+        Ok(_) => std::process::exit(0),
+        Err(e) => log!("restart failed: {e}"),
     }
 }
 
@@ -162,6 +191,8 @@ fn main() {
     };
     *sh.my_mons.lock().unwrap() = plat.monitors();
     log!("HyphaShare {} ({}) monitors {:?}", sh.name, sh.me, sh.my_mons.lock().unwrap());
+    escape::set_keys(&sh.cfg.lock().unwrap().escape_keys);
+    escape::start(plat.clone(), tx.clone());
     let clip = clip::start(tx.clone(), plat.clone(), sh.clone());
     let _ = sh.clip.set(clip.clone());
     if let Err(e) = web::start(sh.clone(), net.clone(), tx.clone()) {
