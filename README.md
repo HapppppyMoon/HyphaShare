@@ -90,7 +90,7 @@ Every installer sets HyphaShare to start at login. The Windows one also adds a f
 
 Devices on the same [Tailscale](https://tailscale.com) network show up as nearby devices even on different Wi-Fi networks. No addresses to type: drag one next to a monitor and enter the code, just like on your home network.
 
-- If two devices also share a local network, HyphaShare connects over that faster path
+- If two devices also share a local network, HyphaShare connects over it first
 - Nothing to set up: Tailscale only needs to be installed and signed in on each device
 
 <sub>Tailscale is a trademark of Tailscale Inc. HyphaShare is an independent project, not affiliated with Tailscale.</sub>

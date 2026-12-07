@@ -289,6 +289,23 @@ fn send_input(inputs: &[INPUT]) {
     }
 }
 
+/// Diagnostics: Windows drops injected input without an error when the window in front runs as
+/// administrator (and the cursor may be hidden or held elsewhere). Say so, at most every 10 s.
+fn check_landed(x: i32, y: i32) {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let mut cur: POINT = unsafe { zeroed() };
+    if unsafe { GetCursorPos(&mut cur) } == 0 || ((cur.x - x).abs() <= 2 && (cur.y - y).abs() <= 2) {
+        return;
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    if now.saturating_sub(LAST.swap(now, SeqCst)) >= 10 {
+        let mut ci: CURSORINFO = unsafe { zeroed() };
+        ci.cbSize = size_of::<CURSORINFO>() as u32;
+        let shown = unsafe { GetCursorInfo(&mut ci) } != 0 && ci.flags & CURSOR_SHOWING != 0;
+        crate::log!("injected move to ({x}, {y}) but the cursor is at ({}, {}); cursor shown: {shown}", cur.x, cur.y);
+    }
+}
+
 fn mouse(flags: u32, data: i32) -> INPUT {
     INPUT {
         r#type: INPUT_MOUSE,
@@ -457,6 +474,7 @@ impl Platform for Win {
                 mv.Anonymous.mi.dx = nx;
                 mv.Anonymous.mi.dy = ny;
                 send_input(&[mv]);
+                check_landed(x, y);
             }
             Msg::Button { b, down } => {
                 let (f, data) = match (b, down) {

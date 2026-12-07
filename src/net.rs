@@ -256,16 +256,9 @@ impl Net {
                     targets.push((format!("addr:{id}"), vec![*ip])); // may be unreachable from here: retried quietly
                 }
             }
-            // connected some other way but now seen on the local network: switch to the local address
-            for id in trusted.iter().filter(|i| connected.contains(*i)) {
-                let near = self.sh.nearby.lock().unwrap().get(id).filter(|n| !n.overlay).map(|n| n.ip);
-                let now = self.sh.online.lock().unwrap().get(id).map(|o| o.ip);
-                if let (Some(ip), Some(cur)) = (near, now) {
-                    if ip != cur {
-                        targets.push((id.clone(), vec![ip]));
-                    }
-                }
-            }
+            // A working session is never swapped for a faster path (Tailscale -> local network): both
+            // devices decided the swap on their own, could disagree, and the cursor froze meanwhile.
+            // The local network is still preferred when connecting, because discovery lists it first.
             for (tag, ips) in targets {
                 if !self.dialing.lock().unwrap().insert(tag.clone()) {
                     continue;
@@ -358,12 +351,8 @@ impl Net {
         {
             let mut peers = self.peers.lock().unwrap();
             if let Some(old) = peers.get(&id) {
-                // a session over the local network replaces one that goes another way
-                let near = self.sh.nearby.lock().unwrap().get(&id).map(|n| n.ip);
-                let old_ip = old.stream.peer_addr().ok().map(|a| a.ip());
-                let better = near == Some(ip) && old_ip != Some(ip);
-                let worse = near.is_some() && old_ip == near && near != Some(ip);
-                if worse || (!better && (old.canonical || !canonical)) {
+                // both devices dialed at once: both keep the one dialed by the smaller id
+                if old.canonical || !canonical {
                     return Ok(()); // keep the existing session
                 }
                 let _ = old.stream.shutdown(Shutdown::Both);
@@ -371,7 +360,13 @@ impl Net {
             peers.insert(id.clone(), Session { out, stream: s.try_clone()?, epoch, canonical });
         }
         let name = self.sh.cfg.lock().unwrap().trusted.get(&id).map(|p| p.name.clone()).unwrap_or_default();
-        self.sh.online.lock().unwrap().insert(id.clone(), Online { name, ip, mons: vec![], os: None });
+        {
+            // a session replacing another keeps what the device already told us (monitors, OS):
+            // it may not send them again, and without its monitors the cursor cannot move there
+            let mut online = self.sh.online.lock().unwrap();
+            let (mons, os) = online.remove(&id).map(|o| (o.mons, o.os)).unwrap_or_default();
+            online.insert(id.clone(), Online { name, ip, mons, os });
+        }
         self.worked(&id, ip);
         crate::log!("connected {id} {ip}");
         let _ = self.tx.send(Ev::PeerUp(id.clone()));

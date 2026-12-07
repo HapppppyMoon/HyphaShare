@@ -2,6 +2,13 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.2.2
+
+### Fixed
+- Both cursors vanished when you crossed with one device's mouse and then used the other device's mouse or touchpad. Now the mouse and keyboard used last take the cursor
+- On devices that reach each other both through Tailscale and the local network, the mouse froze when the connection switched paths. A working connection now keeps its path
+- The log says where the cursor went and how many emergency escape keys were held
+
 ## 1.2.1
 
 ### New

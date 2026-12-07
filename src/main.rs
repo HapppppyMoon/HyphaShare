@@ -158,6 +158,17 @@ fn main() {
         println!("{}", serde_json::json!({"id": id, "pos": pos}));
         return;
     }
+    #[cfg(all(debug_assertions, target_os = "linux"))] // dev only: grab for 4 s and see whether the escape keys fire
+    if std::env::args().any(|a| a == "--escape-selftest") {
+        let (tx, _rx) = crossbeam_channel::unbounded();
+        let plat = platform::start(tx).expect("platform");
+        escape::set_keys(&sh.cfg.lock().unwrap().escape_keys);
+        let c = plat.monitors()[0].center();
+        println!("grab: {}", plat.grab(c));
+        std::thread::sleep(Duration::from_secs(4));
+        plat.ungrab(c);
+        return;
+    }
     #[cfg(debug_assertions)] // dev only: look at the picker without the network side
     if std::env::args().any(|a| a == "--picker-preview") {
         popup::pick(&sh, is_korean());

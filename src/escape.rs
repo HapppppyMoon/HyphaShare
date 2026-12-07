@@ -62,6 +62,10 @@ pub fn key(hid: u16, down: bool) -> bool {
     if held.is_empty() {
         FIRED.store(false, SeqCst);
     }
+    if down && keys.contains(&h) {
+        // diagnostics: only the escape keys are counted, never which other keys are typed
+        crate::log!("escape: {} of {} keys held", keys.iter().filter(|k| held.contains(k)).count(), keys.len());
+    }
     if !down || keys.is_empty() || !keys.iter().all(|k| held.contains(k)) || FIRED.swap(true, SeqCst) {
         return false;
     }

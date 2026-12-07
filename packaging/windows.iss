@@ -4,7 +4,7 @@
 [Setup]
 AppName=HyphaShare
 AppId=HyphaShare
-AppVersion=1.2.1
+AppVersion=1.2.2
 AppPublisher=HyphaShare
 DefaultDirName={autopf}\HyphaShare
 DefaultGroupName=HyphaShare
