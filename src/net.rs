@@ -565,7 +565,9 @@ impl Net {
     fn trust(&self, rpk: &[u8], name: &str) {
         let mut c = self.sh.cfg.lock().unwrap();
         let name: String = name.chars().take(64).collect();
-        c.trusted.insert(id_of(rpk), Peer { pk: hex::encode(rpk), name });
+        let id = id_of(rpk);
+        c.forgotten.remove(&id); // paired again on purpose
+        c.trusted.insert(id, Peer { pk: hex::encode(rpk), name });
         c.save();
     }
 
@@ -577,8 +579,13 @@ impl Net {
         Msg::Peers(c.trusted.iter().filter(|(id, _)| *id != to).map(|(id, p)| (p.pk.clone(), p.name.clone(), online.get(id).map(|o| o.ip))).collect())
     }
 
-    /// A paired device told us about its other paired devices: trust them too.
-    /// shortcut: a device forgotten while some device was off comes back from that device; add tombstones if that bites.
+    /// What else to tell a newly connected device: the devices removed here, so it drops them too
+    /// (it may have been off when they were removed).
+    pub fn forgets_for(&self, to: &str) -> Vec<Msg> {
+        self.sh.cfg.lock().unwrap().forgotten.iter().filter(|id| *id != to).map(|id| Msg::Forget(id.clone())).collect()
+    }
+
+    /// A paired device told us about its other paired devices: trust them too, except ones removed here.
     pub fn learn(&self, list: Vec<(String, String, Option<IpAddr>)>) {
         for (pk, name, ip) in list {
             let Ok(rpk) = hex::decode(&pk) else { continue };
@@ -589,7 +596,13 @@ impl Net {
             if id == self.sh.me {
                 continue;
             }
-            let known = self.sh.cfg.lock().unwrap().trusted.get(&id).map(|p| p.pk.clone());
+            let known = {
+                let c = self.sh.cfg.lock().unwrap();
+                if c.forgotten.contains(&id) {
+                    continue;
+                }
+                c.trusted.get(&id).map(|p| p.pk.clone())
+            };
             match known {
                 Some(k) if k != pk => continue, // same id, different key: keep what the user paired
                 Some(_) => {}
@@ -615,6 +628,7 @@ impl Net {
         {
             let mut c = self.sh.cfg.lock().unwrap();
             c.trusted.remove(id);
+            c.forgotten.insert(id.to_string());
             c.save();
         }
         // dropping the session's sender lets its writer send what is queued (the Forget itself), then close
@@ -644,13 +658,9 @@ mod tests {
         snow::Builder::new(NOISE.parse().unwrap()).generate_keypair().unwrap()
     }
 
-    /// The settings page refreshing while a device connects must not lock up the app
-    /// (it did once: each side waited for the lock the other held).
-    #[test]
-    fn settings_page_and_new_connection_do_not_deadlock() {
-        let mut cfg = Config::default();
-        cfg.trusted.insert("peer".into(), Peer { pk: "00".repeat(32), name: "peer".into() });
-        let dir = std::env::temp_dir().join(format!("hs-deadlock-{}", std::process::id()));
+    /// A Net over `cfg` with one device "peer" online; history lives in a temp dir named `tag`.
+    fn test_net(cfg: Config, tag: &str) -> (Arc<Shared>, Arc<Net>, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!("hs-{tag}-{}", std::process::id()));
         let sh = Arc::new(Shared {
             me: "me".into(),
             name: "me".into(),
@@ -671,6 +681,16 @@ mod tests {
         });
         let (tx, _rx) = unbounded();
         let net = Arc::new(Net { sh: sh.clone(), tx, peers: Mutex::default(), dialing: Mutex::default(), epoch: Mutex::new(0), data_links: Mutex::default(), pending: Mutex::default(), pair_fails: Mutex::default(), heard: Mutex::default() });
+        (sh, net, dir)
+    }
+
+    /// The settings page refreshing while a device connects must not lock up the app
+    /// (it did once: each side waited for the lock the other held).
+    #[test]
+    fn settings_page_and_new_connection_do_not_deadlock() {
+        let mut cfg = Config::default();
+        cfg.trusted.insert("peer".into(), Peer { pk: "00".repeat(32), name: "peer".into() });
+        let (sh, net, dir) = test_net(cfg, "deadlock");
         let (done, finished) = unbounded();
         let (d1, s1) = (done.clone(), sh.clone());
         thread::spawn(move || {
@@ -688,6 +708,23 @@ mod tests {
         let both = finished.recv_timeout(Duration::from_secs(20)).is_ok() && finished.recv_timeout(Duration::from_secs(20)).is_ok();
         let _ = std::fs::remove_dir_all(&dir);
         assert!(both, "deadlock: the settings page and a new connection waited for each other");
+    }
+
+    /// A device removed here stays removed when another device still lists it,
+    /// and every newly connected device is told to drop it too.
+    #[test]
+    fn removed_device_does_not_come_back() {
+        let pk = "11".repeat(32);
+        let id = id_of(&hex::decode(&pk).unwrap());
+        let mut cfg = Config::default();
+        cfg.forgotten.insert(id.clone());
+        let (sh, net, dir) = test_net(cfg, "forgotten");
+        net.learn(vec![(pk, "removed".into(), Some("127.0.0.1".parse().unwrap()))]);
+        assert!(sh.cfg.lock().unwrap().trusted.is_empty());
+        assert!(net.heard.lock().unwrap().is_empty());
+        assert!(matches!(net.forgets_for("peer").as_slice(), [Msg::Forget(f)] if *f == id));
+        assert!(net.forgets_for(&id).is_empty()); // never "forget yourself" to the device itself
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

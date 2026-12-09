@@ -207,6 +207,9 @@ impl Core {
                 let lay = self.sh.cfg.lock().unwrap().layout.clone();
                 self.net.send(&id, Msg::Layout(lay));
                 self.net.send(&id, self.net.peers_for(&id));
+                for m in self.net.forgets_for(&id) {
+                    self.net.send(&id, m);
+                }
                 self.net.send(&id, Msg::Os(std::env::consts::OS.into()));
             }
             Ev::Escape => {

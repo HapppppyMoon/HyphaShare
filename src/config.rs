@@ -1,6 +1,6 @@
 use crate::layout::{Layout, Mon};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -23,6 +23,9 @@ pub struct Config {
     pub private_key: String,
     pub public_key: String,
     pub trusted: BTreeMap<String, Peer>,
+    /// devices the user removed: never trusted again through another device's list, only by pairing anew
+    #[serde(default)]
+    pub forgotten: BTreeSet<String>,
     pub layout: Layout,
     /// start-at-login was switched on once on first run; after that it is the user's choice
     #[serde(default)]

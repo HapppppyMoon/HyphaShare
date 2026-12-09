@@ -2,6 +2,11 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.2.4
+
+### Fixed
+- A device that was off no longer brings back a device you removed in the meantime. A removed device returns only when paired again with its 6-digit code, and devices that connect later drop it too
+
 ## 1.2.3
 
 ### Fixed
