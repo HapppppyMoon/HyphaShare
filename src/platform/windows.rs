@@ -278,6 +278,23 @@ fn hook_thread() {
     }
 }
 
+/// Needs this process to be per-monitor DPI aware (set at start), so both come in real pixels.
+pub fn pointer_area() -> Option<((i32, i32), Mon)> {
+    unsafe {
+        let mut p: POINT = zeroed();
+        if GetCursorPos(&mut p) == 0 {
+            return None;
+        }
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+            return None;
+        }
+        let r = mi.rcWork; // without the taskbar
+        Some(((p.x, p.y), Mon { name: String::new(), x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top }))
+    }
+}
+
 unsafe extern "system" fn monitor_cb(hm: HMONITOR, _: HDC, _: *mut RECT, lp: LPARAM) -> windows_sys::core::BOOL {
     let v = unsafe { &mut *(lp as *mut Vec<Mon>) };
     let mut mi: MONITORINFOEXW = unsafe { zeroed() };

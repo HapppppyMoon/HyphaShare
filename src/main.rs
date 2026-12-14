@@ -154,8 +154,8 @@ fn main() {
         return;
     }
     if std::env::args().any(|a| a == "--picker") {
-        let (id, pos) = popup::show(&sh, is_korean());
-        println!("{}", serde_json::json!({"id": id, "pos": pos}));
+        let id = popup::show(&sh, is_korean());
+        println!("{}", serde_json::json!({ "id": id }));
         return;
     }
     #[cfg(all(debug_assertions, target_os = "linux"))] // dev only: grab for 4 s and see whether the escape keys fire
@@ -302,9 +302,6 @@ fn picker_process(sh: &Arc<Shared>) {
         // open can be lost from history then. Pass deletions back instead if that shows up.
         *sh.history.lock().unwrap() = history::History::load();
         let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
-        if let (Some(x), Some(y)) = (v["pos"][0].as_f64(), v["pos"][1].as_f64()) {
-            popup::save_pos(&sh, [x as f32, y as f32]);
-        }
         if let (Some(id), Some(c)) = (v["id"].as_u64(), sh.clip.get()) {
             let _ = c.send(clip::Cmd::Pick { id, paste: true });
         }

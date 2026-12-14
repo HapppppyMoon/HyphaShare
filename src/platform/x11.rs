@@ -20,6 +20,17 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::CURRENT_TIME;
 use x11rb::NONE;
 
+pub fn pointer_area() -> Option<((i32, i32), Mon)> {
+    let (c, screen) = x11rb::connect(None).ok()?;
+    let root = c.setup().roots[screen].root;
+    let p = c.query_pointer(root).ok()?.reply().ok()?;
+    let (x, y) = (p.root_x as i32, p.root_y as i32);
+    let ms = c.randr_get_monitors(root, true).ok()?.reply().ok()?.monitors;
+    let m = ms.iter().find(|m| x >= m.x as i32 && y >= m.y as i32 && x < m.x as i32 + m.width as i32 && y < m.y as i32 + m.height as i32)?;
+    // shortcut: whole monitor, panels not subtracted; read _NET_WORKAREA if a panel gets covered
+    Some(((x, y), Mon { name: String::new(), x: m.x as i32, y: m.y as i32, w: m.width as i32, h: m.height as i32 }))
+}
+
 pub struct X {
     c: RustConnection,
     root: Window,

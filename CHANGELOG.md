@@ -2,6 +2,11 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.3.0
+
+### New
+- The clipboard history window (Win+V, Super+V) opens right next to the mouse. Without room it opens on the other side, and it stays on the monitor the mouse is on
+
 ## 1.2.4
 
 ### Fixed

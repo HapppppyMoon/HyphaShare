@@ -35,9 +35,6 @@ pub struct Config {
     /// Ubuntu: Super+V was registered as a GNOME shortcut once (then it is the user's)
     #[serde(default)]
     pub gnome_hotkey: bool,
-    /// where the user last left the clipboard picker (screen points)
-    #[serde(default)]
-    pub picker_pos: Option<[f32; 2]>,
     /// "dark" or "light" picked on the settings page; none = follow the system
     #[serde(default)]
     pub theme: Option<String>,

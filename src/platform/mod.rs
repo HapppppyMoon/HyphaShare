@@ -32,6 +32,15 @@ pub trait Platform: Send + Sync {
     }
 }
 
+/// Where the mouse cursor is, and the usable area of the monitor it is on, in this OS's screen
+/// units (pixels on Windows and Linux, points on macOS).
+#[cfg(target_os = "linux")]
+pub use x11::pointer_area;
+#[cfg(target_os = "macos")]
+pub use mac::pointer_area;
+#[cfg(windows)]
+pub use windows::pointer_area;
+
 #[cfg(target_os = "linux")]
 mod x11;
 #[cfg(target_os = "linux")]

@@ -2,6 +2,7 @@
 //! Type to filter, ↑↓ to move, Enter or click to paste, Delete to remove, Esc to close.
 use crate::config::Shared;
 use crate::history::Item;
+use crate::layout::Mon;
 use eframe::egui;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,7 +31,8 @@ struct Picker {
     frames: u32,
     was_focused: bool,
     unfocused_since: Option<f64>,
-    pos: Option<[f32; 2]>,
+    /// cursor and its monitor's usable area when the picker was asked for; None once placed
+    place: Option<((i32, i32), Mon)>,
     scroll_y: f32,
     ko: bool,
     icon: Option<egui::TextureHandle>,
@@ -213,9 +215,14 @@ impl eframe::App for Picker {
         let card = egui::Frame::new()
             .fill(p.bg)
             .inner_margin(egui::Margin::same(14));
-        // remember where the user moved it, like CopyQ
-        if let Some(r) = ctx.input(|i| i.viewport().outer_rect) {
-            self.pos = Some([r.min.x, r.min.y]);
+        // open next to the mouse; done here because the window's real size is known only now
+        if let (Some((cursor, area)), Some(r)) = (&self.place, ctx.input(|i| i.viewport().outer_rect)) {
+            // macOS screen units are points already; elsewhere they are pixels
+            let unit = if cfg!(target_os = "macos") { 1.0 } else { ctx.pixels_per_point() };
+            let size = ((r.width() * unit) as i32, (r.height() * unit) as i32);
+            let (x, y) = place_by_cursor(*cursor, area, size);
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(egui::pos2(x as f32 / unit, y as f32 / unit)));
+            self.place = None;
         }
         card.show(ui, |ui| {
             ui.set_min_size(ui.available_size());
@@ -387,23 +394,23 @@ pub fn fonts() -> egui::FontDefinitions {
 /// Blocks until the picker closes; returns the history item the user picked.
 #[cfg_attr(target_os = "macos", allow(dead_code))] // macOS shows it from a child process
 pub fn pick(sh: &Arc<Shared>, ko: bool) -> Option<u64> {
-    let (id, pos) = show(sh, ko);
-    if let Some(p) = pos {
-        save_pos(sh, p);
-    }
-    id
+    show(sh, ko)
 }
 
-pub fn save_pos(sh: &Shared, p: [f32; 2]) {
-    let mut c = sh.cfg.lock().unwrap();
-    if c.picker_pos != Some(p) {
-        c.picker_pos = Some(p);
-        c.save();
-    }
+/// Top-left corner for a window of `size` opened at `cursor`: just below-right of it, flipped to
+/// the other side where it would leave `area`, and kept inside `area`.
+fn place_by_cursor(cursor: (i32, i32), area: &Mon, size: (i32, i32)) -> (i32, i32) {
+    const GAP: i32 = 12;
+    let axis = |c: i32, start: i32, len: i32, w: i32| {
+        let p = if c + GAP + w <= start + len { c + GAP } else { c - GAP - w };
+        p.min(start + len - w).max(start)
+    };
+    (axis(cursor.0, area.x, area.w, size.0), axis(cursor.1, area.y, area.h, size.1))
 }
 
-/// Shows the picker; returns the picked item and where the user left the window.
-pub fn show(sh: &Arc<Shared>, ko: bool) -> (Option<u64>, Option<[f32; 2]>) {
+/// Shows the picker next to the mouse; returns the picked history item.
+pub fn show(sh: &Arc<Shared>, ko: bool) -> Option<u64> {
+    let place = crate::platform::pointer_area();
     let items = { let mut h = sh.history.lock().unwrap(); h.prune_missing(); h.items.clone() };
     let mut icon = None;
     let mut dec = png::Decoder::new(std::io::Cursor::new(&include_bytes!("../assets/icon.png")[..]));
@@ -423,14 +430,8 @@ pub fn show(sh: &Arc<Shared>, ko: bool) -> (Option<u64>, Option<[f32; 2]>) {
     if let Some(i) = icon {
         vp = vp.with_icon(i);
     }
-    let pos = sh.cfg.lock().unwrap().picker_pos;
-    if let Some([x, y]) = pos {
-        vp = vp.with_position([x, y]);
-    }
-    let opts = eframe::NativeOptions { viewport: vp, centered: pos.is_none(), ..Default::default() };
+    let opts = eframe::NativeOptions { viewport: vp, centered: true, ..Default::default() };
     let result = Arc::new(std::sync::Mutex::new(None));
-    let last_pos = Arc::new(std::sync::Mutex::new(None));
-    let pos_out = last_pos.clone();
     let out = result.clone();
     let sh2 = sh.clone();
     let r = eframe::run_native(
@@ -443,25 +444,21 @@ pub fn show(sh: &Arc<Shared>, ko: bool) -> (Option<u64>, Option<[f32; 2]>) {
             // labels must not grab the mouse for text selection, or the window cannot be dragged by them
             cc.egui_ctx.all_styles_mut(|s| s.interaction.selectable_labels = false);
             let icon = image_of(include_bytes!("../assets/icon.png")).map(|i| cc.egui_ctx.load_texture("icon", i, egui::TextureOptions::LINEAR));
-            struct Wrap(Picker, Arc<std::sync::Mutex<Option<u64>>>, Arc<std::sync::Mutex<Option<[f32; 2]>>>);
+            struct Wrap(Picker, Arc<std::sync::Mutex<Option<u64>>>);
             impl eframe::App for Wrap {
                 fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
                     self.0.ui(ui, frame);
-                    if let Some(p) = self.0.pos {
-                        *self.2.lock().unwrap() = Some(p);
-                    }
                     *self.1.lock().unwrap() = self.0.chosen;
                 }
             }
-            let p = Picker { sh: sh2, items, query: String::new(), sel: 0, thumbs: HashMap::new(), chosen: None, frames: 0, was_focused: false, unfocused_since: None, pos: None, scroll_y: 0.0, ko, icon, dark };
-            Ok(Box::new(Wrap(p, out, pos_out)))
+            let p = Picker { sh: sh2, items, query: String::new(), sel: 0, thumbs: HashMap::new(), chosen: None, frames: 0, was_focused: false, unfocused_since: None, place, scroll_y: 0.0, ko, icon, dark };
+            Ok(Box::new(Wrap(p, out)))
         }),
     );
     if let Err(e) = r {
         crate::log!("history window: {e}");
     }
-    let pos = *last_pos.lock().unwrap();
-    (*result.lock().unwrap(), pos)
+    *result.lock().unwrap()
 }
 
 pub fn image_of(png_bytes: &[u8]) -> Option<egui::ColorImage> {
@@ -471,4 +468,19 @@ pub fn image_of(png_bytes: &[u8]) -> Option<egui::ColorImage> {
     let mut buf = vec![0; r.output_buffer_size()?];
     let info = r.next_frame(&mut buf).ok()?;
     Some(egui::ColorImage::from_rgba_unmultiplied([info.width as usize, info.height as usize], &buf[..info.buffer_size()]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picker_opens_next_to_the_cursor_and_stays_on_screen() {
+        let area = Mon { name: String::new(), x: 1920, y: 0, w: 1920, h: 1080 };
+        let size = (440, 560);
+        assert_eq!(place_by_cursor((2000, 100), &area, size), (2012, 112)); // room below-right
+        assert_eq!(place_by_cursor((3800, 1000), &area, size), (3348, 428)); // bottom-right corner: flips up-left
+        assert_eq!(place_by_cursor((1925, 1075), &area, size), (1937, 503)); // bottom-left: right, flipped up
+        assert_eq!(place_by_cursor((2000, 100), &Mon { h: 300, ..area.clone() }, size), (2012, 0)); // taller than the area: top edge
+    }
 }

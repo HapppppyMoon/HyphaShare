@@ -14,6 +14,14 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicUsize, Ordering::
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+pub fn pointer_area() -> Option<((i32, i32), Mon)> {
+    let at = CGEvent::new(CGEventSource::new(CGEventSourceStateID::HIDSystemState).ok()?).ok()?.location();
+    let (ids, n) = CGDisplay::displays_with_point(at, 1).ok()?;
+    let b = CGDisplay::new(*ids.first().filter(|_| n > 0)?).bounds();
+    // shortcut: whole display, menu bar and Dock not subtracted; use NSScreen.visibleFrame if they get covered
+    Some(((at.x as i32, at.y as i32), Mon { name: String::new(), x: b.origin.x as i32, y: b.origin.y as i32, w: b.size.width as i32, h: b.size.height as i32 }))
+}
+
 static TX: OnceLock<Sender<Ev>> = OnceLock::new();
 static GRABBED: AtomicBool = AtomicBool::new(false);
 /// the tap's mach port, to switch it back on when macOS disables it for being slow

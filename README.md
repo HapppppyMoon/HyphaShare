@@ -48,7 +48,7 @@ Barrier and Deskflow treat each computer as **one rectangle attached on one side
 - 📡 **Zero config**: devices on the same network find each other
 - 🔀 **Many devices at once**: one PC can share with several devices at the same time
 - 🎚️ **Per-device switch**: presenting from a laptop? Turn sharing off for just that one
-- 📜 **Clipboard history**: press Win+V (Windows) or Super+V (Ubuntu) to search and paste anything you copied on any device, images included
+- 📜 **Clipboard history**: press Win+V (Windows) or Super+V (Ubuntu) to search and paste anything you copied on any device, in a window that opens right next to the mouse, images included
 - 🌐 **Korean & English**: the UI follows your system language
 - ⌨️ **Key mapping**: choose which key sends which, per device. Between a Mac and other systems, Command and Ctrl line up on their own and Caps Lock switches Korean/English like on the Mac
 - 🔔 **New version notice**: checks GitHub for a new release at start and every 6 hours, and tells you with a small window
