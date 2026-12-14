@@ -113,7 +113,9 @@ impl eframe::App for Notice {
         } else {
             (format!("HyphaShare {} is out", self.v), "Get it from the releases page.", "Get it", "Later")
         };
-        egui::Frame::new().inner_margin(egui::Margin::same(16)).show(ui, |ui| {
+        // paint the theme's background: eframe's default is near-black, which hid the dark title text of the light theme
+        egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(egui::Margin::same(16)).show(ui, |ui| {
+            ui.set_min_size(ui.available_size());
             ui.label(egui::RichText::new(title).strong().size(16.0));
             ui.label(body);
             ui.add_space(8.0);

@@ -2,6 +2,11 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.3.1
+
+### Fixed
+- In the light theme the new-version notice had a black background, which hid its title (which version is out)
+
 ## 1.3.0
 
 ### New
