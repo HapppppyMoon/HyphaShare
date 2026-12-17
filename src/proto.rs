@@ -50,6 +50,8 @@ pub enum Ev {
     ClipOut(Msg),
     PeerUp(String),
     PeerDown(String),
+    /// a device was unpaired: its boxes leave the layout
+    Forgot,
     Net(String, Msg),
     SetLayout(Layout),
     Tick,

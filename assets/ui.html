@@ -41,6 +41,14 @@
          display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; padding:4px; overflow:hidden; }
   .mon:active { cursor:grabbing; }
   .mon.offline { filter:grayscale(1); opacity:.55; }
+  .mon.split { padding:0; justify-content:stretch; }
+  .mon.split > div { flex:1; width:100%; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; }
+  .mon.split > div + div { border-top:1px dashed var(--line); }
+  .mon.split > .dim { opacity:.45; filter:grayscale(1); }
+  .mon.join { outline:2px solid var(--accent); outline-offset:3px; filter:none; opacity:1; }
+  .mon.joining { opacity:.5; } /* the box being joined lets the target's outline show through */
+  .ctx { position:fixed; z-index:20; }
+  .share { font-size:12px; color:var(--dim); flex:none; } .share.on { color:#3bb273; }
   .mon.off { background:repeating-linear-gradient(45deg,var(--card),var(--card) 6px,var(--stripe) 6px,var(--stripe) 12px); }
   .mon b { font-size:13px; } .mon small { font-size:11px; color:var(--muted); }
   aside { border-left:1px solid var(--line); background:var(--card); padding:20px; display:flex; flex-direction:column; gap:6px; }
@@ -91,7 +99,7 @@
   #overlay b { display:block; font-size:56px; letter-spacing:.15em; font-variant-numeric:tabular-nums; }
 </style>
 <body>
-<header><img src="/icon.png" alt=""><h1>HyphaShare</h1><span id="me"></span><button id="theme"></button><button id="lang"></button></header>
+<header><img src="/icon.png" alt=""><h1>HyphaShare</h1><span id="me"></span><button id="theme"></button><button id="lang"></button><button id="gh">GitHub</button></header>
 <main>
   <section id="stage-wrap">
     <div id="board"><div id="stage"></div><div id="nearby"></div></div>
@@ -122,8 +130,8 @@ const I18N = {
   en: {
     paired: 'Paired devices', nearby: 'Nearby devices', ok: 'OK',
     save: 'Save', show_code: 'Enter this code on the other device',
-    this_device: ' (this device)', mon_off: 'off', share_on: 'Sharing on', share_off: 'Sharing off',
-    share_tip: 'When off, the cursor and clipboard do not go to this device', forget: 'Unpair',
+    this_device: ' (this device)', mon_off: 'off', share_on: 'Sharing', share_off: 'Not sharing', unjoin: 'Separate',
+    share_tip: 'Shared while its box touches another device\'s box. Move it away to stop sharing.', forget: 'Unpair',
     forget_q: 'Unpair {name}? You will need a code to pair again.', online: 'Connected', offline: 'Offline',
     no_paired: 'None yet. Drag a nearby device next to a monitor to pair it.', drop_hint: 'Drag to pair', enter_code_short: 'Enter code',
     no_nearby: 'Devices running HyphaShare on the same network appear here.', not_running: 'HyphaShare is not running',
@@ -138,8 +146,8 @@ const I18N = {
   ko: {
     paired: '연결된 기기', nearby: '근처 기기', ok: '확인',
     save: '저장', show_code: '다른 기기에서 이 코드를 입력하세요',
-    this_device: ' (이 기기)', mon_off: '꺼짐', share_on: '공유 켜짐', share_off: '공유 꺼짐',
-    share_tip: '끄면 이 기기로 커서와 클립보드가 넘어가지 않습니다', forget: '연결 해제',
+    this_device: ' (이 기기)', mon_off: '꺼짐', share_on: '공유 중', share_off: '공유 안 함', unjoin: '묶기 풀기',
+    share_tip: '배치 화면에서 다른 기기 상자에 붙어 있으면 공유합니다. 떼어 놓으면 공유를 멈춥니다.', forget: '연결 해제',
     forget_q: '{name} 연결을 해제할까요? 다시 쓰려면 코드로 다시 연결해야 합니다.', online: '연결됨', offline: '꺼져 있음',
     no_paired: '아직 없습니다. 근처 기기를 모니터 옆에 끌어 놓아 연결하세요.', drop_hint: '끌어 놓아 연결', enter_code_short: '코드 입력',
     no_nearby: '같은 네트워크에서 HyphaShare를 켠 기기가 여기 나타납니다.', not_running: 'HyphaShare가 꺼져 있습니다',
@@ -178,6 +186,7 @@ $('lang').textContent = LANG === 'ko' ? 'English' : '한국어';
 $('theme').textContent = t(DARK ? 'theme_light' : 'theme_dark');
 // the clipboard window follows this choice too, so it is kept by the app as well
 $('theme').onclick = () => { const v = DARK ? 'light' : 'dark'; localStorage.setItem('theme', v); api('theme', { theme: v }).finally(() => location.reload()); };
+$('gh').onclick = () => window.open('https://github.com/HapppppyMoon/HyphaShare', '_blank', 'noopener');
 $('lang').onclick = () => { localStorage.setItem('lang', LANG === 'ko' ? 'en' : 'ko'); location.reload(); };
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 
@@ -189,7 +198,7 @@ let pending = null, fly = null;
 function monitors() {
   const out = [];
   S.devices.forEach((d, i) => {
-    const color = COLORS[i % COLORS.length], off = L.disabled.includes(d.id);
+    const color = d.me ? '#ff6b3d' : COLORS[0], off = L.disabled.includes(d.id);
     const live = new Set(d.mons.map(m => m.name));
     d.mons.forEach(m => out.push({ key: d.id + '/' + m.name, d, m, color, off }));
     for (const k of Object.keys(L.rects))
@@ -198,6 +207,15 @@ function monitors() {
   for (const o of out) o.rect = L.rects[o.key] || [0, 0, (o.m ? o.m.w : 1920) / 10, (o.m ? o.m.h : 1080) / 10]; // placed by the app within seconds
   return out;
 }
+
+// monitors on the very same spot are one machine's operating systems (dual boot): drawn as one box, one row each
+const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 0.5);
+function groups() {
+  const gs = [];
+  for (const o of monitors()) { const g = gs.find(g => same(g[0].rect, o.rect)); g ? g.push(o) : gs.push([o]); }
+  return gs;
+}
+const lead = g => g.find(o => o.d.online) || g[0];
 
 function render() {
   const stage = $('stage'), all = monitors();
@@ -215,16 +233,21 @@ function render() {
     view.ready = true;
     view.left = left;
   }
-  for (const o of all) {
-    const name = o.m ? o.m.name : o.key.slice(o.d.id.length + 1);
-    const box = el('div', { className: 'mon' + (o.d.online ? '' : ' offline') + (o.off ? ' off' : '') },
-      el('b', { textContent: o.d.name + (o.d.me ? t('this_device') : '') }),
-      el('small', { textContent: name + (o.m ? ` · ${o.m.w}×${o.m.h}` : ' · ' + t('mon_off')) }));
+  for (const g of groups()) {
+    const o = lead(g), label = m => [el('b', { textContent: m.d.name + (m.d.me ? t('this_device') : '') }),
+      el('small', { textContent: (m.m ? m.m.name : m.key.slice(m.d.id.length + 1)) + (m.m ? ` · ${m.m.w}×${m.m.h}` : ' · ' + t('mon_off')) })];
+    const rows = g.length < 2 ? label(o) : g.map(m => {
+      const row = el('div', { className: m === o ? '' : 'dim' }, ...label(m));
+      row.style.color = m.color;
+      row.addEventListener('contextmenu', e => unjoinMenu(e, m));
+      return row;
+    });
+    const box = el('div', { className: 'mon' + (g.length > 1 ? ' split' : '') + (o.d.online ? '' : ' offline') + (o.off ? ' off' : '') }, ...rows);
     box.style.borderColor = box.style.color = o.color;
     if (!o.off) box.style.background = `color-mix(in srgb, ${o.color} 8%, var(--card))`;
     box.dataset.key = o.key;
     place(box, o.rect);
-    box.addEventListener('pointerdown', e => startDrag(e, o, box));
+    box.addEventListener('pointerdown', e => { if (e.button === 0) startDrag(e, g, box); });
     box.addEventListener('pointermove', e => { if (!drag) box.style.cursor = CURSOR[zone(e, box)]; });
     stage.append(box);
   }
@@ -248,9 +271,9 @@ function pendingBox() {
 }
 
 // the free spot beside a monitor (right, left, below, above) closest to the point, or null if none is near
-function spotNear(px, py, w, h) {
+function spotNear(px, py, w, h, far = Math.max(w, h)) {
   const all = monitors().map(o => o.rect), free = r => !all.some(q => r[0] < q[0] + q[2] && q[0] < r[0] + r[2] && r[1] < q[1] + q[3] && q[1] < r[1] + r[3]);
-  let best = null, bd = Math.max(w, h); // farther than one stand-in from every spot: not meant to attach
+  let best = null, bd = far; // farther than one stand-in from every spot: not meant to attach
   for (const q of all) for (const r of [[q[0] + q[2], q[1]], [q[0] - w, q[1]], [q[0], q[1] + q[3]], [q[0], q[1] - h]]) {
     const d = Math.hypot(r[0] + w / 2 - px, r[1] + h / 2 - py), c = [r[0], r[1], w, h];
     if (d < bd && free(c)) { bd = d; best = c; }
@@ -301,15 +324,17 @@ function dropFly(e) {
 // Monitors that touch are joined by hyphae across the shared edge, where the cursor goes over.
 // Between devices they are in the accent colour (faded while one is offline or switched off).
 function drawHyphae() {
-  const stage = $('stage'), all = monitors();
-  if (drag) { const o = all.find(m => m.key === drag.o.key); if (o) o.rect = drag.r; }
+  const stage = $('stage'), all = groups().map(g => {
+    const o = lead(g);
+    return drag?.keys.includes(o.key) ? { ...o, rect: drag.r } : o;
+  });
   const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg');
   svg.id = 'hyphae';
   const defs = document.createElementNS(NS, 'defs');
   defs.innerHTML = '<filter id="soft" filterUnits="userSpaceOnUse" x="0" y="0" width="10000" height="10000"><feGaussianBlur stdDeviation="6"/></filter>';
   svg.append(defs);
   const px = r => [view.ox + r[0] * view.s, view.oy + r[1] * view.s, r[2] * view.s, r[3] * view.s];
-  const tol = 3;
+  const tol = TOUCH * view.s;
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
     const a = px(all[i].rect), b = px(all[j].rect);
     // a shared edge: [axis of the edge line, its position, overlap start, overlap end, which side a is on]
@@ -318,7 +343,7 @@ function drawHyphae() {
       if (Math.abs(p[0] + p[2] - q[0]) < tol) seg = ['v', q[0], Math.max(p[1], q[1]), Math.min(p[1] + p[3], q[1] + q[3]), side];
       if (Math.abs(p[1] + p[3] - q[1]) < tol) seg = seg || ['h', q[1], Math.max(p[0], q[0]), Math.min(p[0] + p[2], q[0] + q[2]), side];
     }
-    if (!seg || seg[3] - seg[2] < 12) continue;
+    if (!seg || seg[3] <= seg[2]) continue;
     const [axis, at, s0, s1, side] = seg, cross = all[i].d.id !== all[j].d.id;
     const live = cross && all[i].d.online && all[j].d.online && !all[i].off && !all[j].off;
     // the shared edge glows: a soft blurred band under a thin bright line, fading at both ends
@@ -343,6 +368,8 @@ function drawHyphae() {
   stage.append(svg);
 }
 
+// edges this close (canvas units) touch: the app uses the same value (layout::TOUCH) for the cursor and sharing
+const TOUCH = 1;
 const GAP = 5; // drawn apart a little so the glowing seams show; positions are unchanged
 function place(box, r) {
   Object.assign(box.style, { left: view.ox + r[0] * view.s + GAP + 'px', top: view.oy + r[1] * view.s + GAP + 'px', width: r[2] * view.s - 2 * GAP + 'px', height: r[3] * view.s - 2 * GAP + 'px' });
@@ -357,13 +384,47 @@ function zone(e, box) {
   return [x < EDGE ? -1 : x > b.width - EDGE ? 1 : 0, y < EDGE ? -1 : y > b.height - EDGE ? 1 : 0];
 }
 
-function startDrag(e, o, box) {
+function startDrag(e, g, box) {
   box.setPointerCapture(e.pointerId);
-  drag = { o, box, sx: e.clientX, sy: e.clientY, r0: [...o.rect], z: zone(e, box), r: [...o.rect] };
+  const o = g[0];
+  drag = { o, g, keys: g.map(m => m.key), box, sx: e.clientX, sy: e.clientY, r0: [...o.rect], z: zone(e, box), r: [...o.rect], join: null };
 }
 
-function snap(r, key) {
-  const lim = 10 / view.s, others = monitors().filter(o => o.key !== key).map(o => o.rect);
+// a box dropped with the pointer on the middle half of another box joins it on that spot
+function joinTarget(e) {
+  const b = $('stage').getBoundingClientRect(), px = (e.clientX - b.left - view.ox) / view.s, py = (e.clientY - b.top - view.oy) / view.s;
+  return groups().find(g => !g.some(m => drag.keys.includes(m.key)) && (([x, y, w, h]) =>
+    px > x + w / 4 && px < x + w * 3 / 4 && py > y + h / 4 && py < y + h * 3 / 4)(g[0].rect)) || null;
+}
+
+function join(g, to) {
+  for (const m of g) L.rects[m.key] = [...to[0].rect];
+  // one monitor of a machine joined: its other monitors join the other system's monitors, largest with largest
+  const d = g[0].d, other = to.find(m => m.d.id !== d.id)?.d;
+  if (g.length > 1 || !other) return;
+  const area = m => m.rect[2] * m.rect[3], all = monitors();
+  const mine = all.filter(m => m.d.id === d.id && m.key !== g[0].key).sort((a, b) => area(b) - area(a));
+  const theirs = all.filter(m => m.d.id === other.id && !to.includes(m)).sort((a, b) => area(b) - area(a));
+  mine.forEach((m, i) => { if (theirs[i]) L.rects[m.key] = [...theirs[i].rect]; });
+}
+
+function unjoinMenu(e, m) {
+  e.preventDefault();
+  $('ctx')?.remove();
+  const b = el('button', { id: 'ctx', className: 'ctx', textContent: t('unjoin') });
+  Object.assign(b.style, { left: e.clientX + 'px', top: e.clientY + 'px' });
+  b.onclick = () => {
+    const [x, y, w, h] = m.rect;
+    L.rects[m.key] = spotNear(x + w / 2, y + h / 2, w, h, Infinity) || [x + w, y, w, h];
+    b.remove();
+    save();
+  };
+  document.body.append(b);
+}
+addEventListener('pointerdown', e => { if (e.target.id !== 'ctx') $('ctx')?.remove(); });
+
+function snap(r, keys) {
+  const lim = 10 / view.s, others = monitors().filter(o => !keys.includes(o.key)).map(o => o.rect);
   for (const [a, len] of [[0, 2], [1, 3]]) {
     let best = lim, shift = 0;
     for (const q of others) for (const edge of [q[a], q[a] + q[len]]) for (const mine of [r[a], r[a] + r[len]]) {
@@ -383,7 +444,7 @@ addEventListener('pointermove', e => {
     let nw = w + zx * du, nh = h + zy * dv;
     if (zx && zy) { const k = Math.max(nw / w, nh / h); nw = w * k; nh = h * k; }
     // the moving edge (or, at a corner, whichever edge is closer) lines up with another monitor's edge
-    const lim = 10 / view.s, others = monitors().filter(o => o.key !== drag.o.key).map(o => o.rect);
+    const lim = 10 / view.s, others = monitors().filter(o => !drag.keys.includes(o.key)).map(o => o.rect);
     const pull = (v, a) => { let best = null; for (const q of others) for (const e of [q[a], q[a] + q[a + 2]]) if (Math.abs(e - v) < lim && (best === null || Math.abs(e - v) < Math.abs(best - v))) best = e; return best; };
     const sx = zx ? pull(zx > 0 ? x + nw : x + w - nw, 0) : null, sy = zy ? pull(zy > 0 ? y + nh : y + h - nh, 1) : null;
     const fw = sx === null ? null : zx > 0 ? sx - x : x + w - sx, fh = sy === null ? null : zy > 0 ? sy - y : y + h - sy;
@@ -400,7 +461,12 @@ addEventListener('pointermove', e => {
     // the opposite corner or edge stays put
     drag.r = [zx < 0 ? x + w - nw : x, zy < 0 ? y + h - nh : y, nw, nh];
   } else {
-    drag.r = snap([x + du, y + dv, w, h], drag.o.key);
+    drag.r = snap([x + du, y + dv, w, h], drag.keys);
+    const jt = joinTarget(e);
+    document.querySelectorAll('.mon.join').forEach(b => b.classList.remove('join'));
+    if (jt) document.querySelector(`.mon[data-key="${CSS.escape(lead(jt).key)}"]`)?.classList.add('join');
+    drag.join = jt;
+    drag.box.classList.toggle('joining', !!jt);
   }
   place(drag.box, drag.r);
   drawHyphae();
@@ -409,10 +475,11 @@ addEventListener('pointermove', e => {
 addEventListener('pointerup', e => {
   if (fly) return dropFly(e);
   if (!drag) return;
-  const { o, r } = drag;
+  const { o, g, r, join: to } = drag;
   drag = null;
+  if (to) { join(g, to); save(); return; }
   if (r.every((v, i) => v === o.rect[i])) return;
-  L.rects[o.key] = r;
+  for (const m of g) L.rects[m.key] = [...r];
   save();
 });
 
@@ -568,15 +635,14 @@ function renderLists() {
   $('me').textContent = S.devices[0] ? S.devices[0].name : '';
   const devs = S.devices.filter(d => !d.me).map((d, i) => {
     const on = !L.disabled.includes(d.id);
-    const toggle = el('button', { textContent: t(on ? 'share_on' : 'share_off'), title: t('share_tip') });
-    toggle.onclick = () => { L.disabled = on ? [...L.disabled, d.id] : L.disabled.filter(x => x !== d.id); save(); renderLists(); };
+    const toggle = el('span', { className: 'share' + (on ? ' on' : ''), textContent: t(on ? 'share_on' : 'share_off'), title: t('share_tip') });
     const forget = el('button', { textContent: t('forget') });
     forget.onclick = () => { if (confirm(t('forget_q').replace('{name}', d.name))) api('forget', { id: d.id }); };
-    const sw = el('span', { className: 'sw' }); sw.style.background = COLORS[(i + 1) % COLORS.length];
+    const sw = el('span', { className: 'sw' }); sw.style.background = COLORS[0];
     const open = km?.id === d.id;
     const kmBtn = el('button', { className: open ? 'on' : '', textContent: t('keymap') + (open ? ' ▴' : ' ▾') });
     kmBtn.onclick = () => { km = open ? null : { id: d.id, rules: structuredClone(d.keymap || []), cap: null }; renderLists(); };
-    const li = el('li', { className: open ? 'km-open' : '' }, el('span', { className: 'dot' + (d.online ? ' on' : ''), title: t(d.online ? 'online' : 'offline') }), sw, el('span', { className: 'name' }, el('span', { textContent: d.name }), el('small', { className: 'addr', textContent: d.ip || '' })), kmBtn, toggle, forget);
+    const li = el('li', { className: open ? 'km-open' : '' }, el('span', { className: 'dot' + (d.online ? ' on' : ''), title: t(d.online ? 'online' : 'offline') }), sw, el('span', { className: 'name' }, el('span', { textContent: d.name }), el('small', { className: 'addr', textContent: d.ip || '' })), toggle, kmBtn, forget);
     if (open) li.append(keymapBox(d));
     return li;
   });

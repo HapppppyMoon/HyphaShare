@@ -47,7 +47,8 @@ Barrier and Deskflow treat each computer as **one rectangle attached on one side
 - 🔐 **Secure**: pair once with a 6-digit code; every connection is encrypted with the Noise protocol
 - 📡 **Zero config**: devices on the same network find each other
 - 🔀 **Many devices at once**: one PC can share with several devices at the same time
-- 🎚️ **Per-device switch**: presenting from a laptop? Turn sharing off for just that one
+- 🎚️ **Sharing follows the layout**: a device is shared while its box touches another device's box. Presenting on a laptop? Drag its box away
+- 💻 **Dual boot**: drop one system's box onto the middle of the other's, and both systems of one laptop use the same spot
 - 📜 **Clipboard history**: press Win+V (Windows) or Super+V (Ubuntu) to search and paste anything you copied on any device, in a window that opens right next to the mouse, images included
 - 🌐 **Korean & English**: the UI follows your system language
 - ⌨️ **Key mapping**: choose which key sends which, per device. Between a Mac and other systems, Command and Ctrl line up on their own and Caps Lock switches Korean/English like on the Mac

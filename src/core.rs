@@ -207,6 +207,11 @@ impl Core {
                 let lay = self.sh.cfg.lock().unwrap().layout.clone();
                 self.net.send(&id, Msg::Layout(lay));
                 self.net.send(&id, self.net.peers_for(&id));
+                // devices already connected learn about the new one too, or they refuse it when it dials them
+                let others: Vec<String> = self.sh.online.lock().unwrap().keys().filter(|o| **o != id).cloned().collect();
+                for o in others {
+                    self.net.send(&o, self.net.peers_for(&o));
+                }
                 for m in self.net.forgets_for(&id) {
                     self.net.send(&id, m);
                 }
@@ -241,6 +246,15 @@ impl Core {
             }
             Ev::Net(id, m) => self.on_net(id, m),
             Ev::SetLayout(l) => self.publish(l),
+            Ev::Forgot => {
+                let l = self.sh.cfg.lock().unwrap().layout.clone();
+                let n = l.rects.len();
+                let mut kept = l.clone();
+                self.prune(&mut kept);
+                if kept.rects.len() != n {
+                    self.publish(kept);
+                }
+            }
             Ev::Tick => {
                 restart_if_updated();
                 let mons = self.plat.monitors();
@@ -265,6 +279,8 @@ impl Core {
     fn publish(&self, mut l: Layout) {
         let cur = self.sh.cfg.lock().unwrap().layout.version;
         l.version = now_ms().max(cur + 1);
+        self.prune(&mut l);
+        l.disabled = layout::apart(&l, &self.known()); // older versions read the list as it is
         self.save_layout(l.clone());
         self.net.broadcast(&Msg::Layout(l));
     }
@@ -291,8 +307,23 @@ impl Core {
         crate::keymap::defaults(std::env::consts::OS, os.as_deref())
     }
 
-    fn save_layout(&self, l: Layout) {
+    /// Drop the boxes of devices the user unpaired (only those: a device merely not known here yet
+    /// may be one another device paired with, and its spot must survive until we learn about it).
+    fn prune(&self, l: &mut Layout) {
+        let c = self.sh.cfg.lock().unwrap();
+        l.rects.retain(|k, _| !c.forgotten.contains(k.split_once('/').map_or(k.as_str(), |(d, _)| d)));
+    }
+
+    /// This device and the paired ones.
+    fn known(&self) -> Vec<String> {
+        self.sh.cfg.lock().unwrap().trusted.keys().cloned().chain([self.sh.me.clone()]).collect()
+    }
+
+    fn save_layout(&self, mut l: Layout) {
+        self.prune(&mut l); // also in layouts from devices that have not heard of the unpairing yet
         let mut c = self.sh.cfg.lock().unwrap();
+        let known: Vec<String> = c.trusted.keys().cloned().chain([self.sh.me.clone()]).collect();
+        l.disabled = layout::apart(&l, &known); // sharing follows the boxes, also in layouts from older versions
         c.layout = l;
         c.save();
     }

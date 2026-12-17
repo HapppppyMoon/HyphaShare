@@ -335,10 +335,11 @@ fn tray(sh: Arc<Shared>) {
     let open = MenuItem::new(if ko { "배치·연결 설정 열기" } else { "Open layout & devices" }, true, None);
     let keys = if cfg!(windows) { " (Win+V)" } else if cfg!(target_os = "linux") { " (Super+V)" } else { "" };
     let hist = MenuItem::new(if ko { format!("클립보드 기록{keys}") } else { format!("Clipboard history{keys}") }, true, None);
+    let gh = MenuItem::new(if ko { "GitHub 페이지 열기" } else { "Open GitHub page" }, true, None);
     let auto = CheckMenuItem::new(if ko { "로그인 시 자동 실행" } else { "Start at login" }, true, autostart::is_on(), None);
     let quit = MenuItem::new(if ko { "종료" } else { "Quit" }, true, None);
     // in service mode Windows keeps it running: no login entry, and quitting would only restart it
-    let _ = if agent() { menu.append_items(&[&open, &hist]) } else { menu.append_items(&[&open, &hist, &auto, &quit]) };
+    let _ = if agent() { menu.append_items(&[&open, &hist, &gh]) } else { menu.append_items(&[&open, &hist, &gh, &auto, &quit]) };
     let mut dec = png::Decoder::new(std::io::Cursor::new(&include_bytes!("../assets/tray.png")[..]));
     dec.set_transformations(png::Transformations::ALPHA);
     let icon = dec.read_info().ok().and_then(|mut r| {
@@ -393,6 +394,8 @@ fn tray(sh: Arc<Shared>) {
                 web::open_url(update::RELEASES);
             } else if ev.id == *open.id() {
                 web::open_ui(&sh);
+            } else if ev.id == *gh.id() {
+                web::open_url(update::REPO);
             } else if ev.id == *hist.id() {
                 let _ = sh.show_history.0.send(());
             } else if ev.id == *auto.id() {

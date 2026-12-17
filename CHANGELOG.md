@@ -2,6 +2,22 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.4.0
+
+### New
+- Dual boot: drop a box onto the middle of another device's box to join them on one spot. The joined box shows one row per device, and the cursor goes to whichever is on. Right-click a row and choose Separate to take it out again. When one monitor joins, the device's other monitors join the other device's monitors, largest with largest
+
+- A GitHub page link in the tray menu and in the settings page header
+
+### Changed
+- Sharing follows the layout instead of an on/off button: a device is shared while one of its boxes touches another device's box, and not while all its boxes stand apart
+- On the settings page this device's boxes are orange and every other device's are white, instead of a colour per device
+- Boxes touch only where the settings page draws the orange seam. Before, boxes a little apart still let the cursor cross
+
+### Fixed
+- A newly paired device stayed offline for devices that were already connected: they were never told about it and refused its connection until they reconnected
+- Unpairing a device left its boxes in the layout, unseen. They are removed now, also ones left by older versions
+
 ## 1.3.1
 
 ### Fixed

@@ -638,6 +638,7 @@ impl Net {
             crate::log!("disconnected {id}: unpaired");
             let _ = self.tx.send(Ev::PeerDown(id.to_string()));
         }
+        let _ = self.tx.send(Ev::Forgot);
     }
 
     /// This address reached the device: try it first next time.

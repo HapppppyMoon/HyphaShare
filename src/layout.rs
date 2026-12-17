@@ -40,6 +40,11 @@ pub struct Layout {
     pub disabled: Vec<String>,
 }
 
+/// How far apart (in canvas units) two box edges may be and still touch. The settings page snaps
+/// edges together and draws the orange seam with this same value: where the seam shows, the cursor
+/// crosses and the devices share; where it doesn't, they don't.
+pub const TOUCH: f64 = 1.0;
+
 pub fn key(dev: &str, mon: &str) -> String {
     format!("{dev}/{mon}")
 }
@@ -138,29 +143,27 @@ pub fn route(
                 continue;
             }
             let Some(&r @ [rx, ry, rw, rh]) = layout.rects.get(&key(dev, &m.name)) else { continue };
-            // tolerance: rects dropped slightly overlapping still count as neighbours
             let (ok, gap, off, entry) = match side {
                 Side::Right => {
-                    let tol = 0.25 * cw.min(rw);
+                    let tol = TOUCH;
                     (rx >= cx + cw - tol, (rx - (cx + cw)).max(0.0), dist(pt.1, ry, ry + rh), (rx, pt.1.clamp(ry, ry + rh)))
                 }
                 Side::Left => {
-                    let tol = 0.25 * cw.min(rw);
+                    let tol = TOUCH;
                     (rx + rw <= cx + tol, (cx - (rx + rw)).max(0.0), dist(pt.1, ry, ry + rh), (rx + rw, pt.1.clamp(ry, ry + rh)))
                 }
                 Side::Down => {
-                    let tol = 0.25 * ch.min(rh);
+                    let tol = TOUCH;
                     (ry >= cy + ch - tol, (ry - (cy + ch)).max(0.0), dist(pt.0, rx, rx + rw), (pt.0.clamp(rx, rx + rw), ry))
                 }
                 Side::Up => {
-                    let tol = 0.25 * ch.min(rh);
+                    let tol = TOUCH;
                     (ry + rh <= cy + tol, (cy - (ry + rh)).max(0.0), dist(pt.0, rx, rx + rw), (pt.0.clamp(rx, rx + rw), ry + rh))
                 }
             };
             // only where the boxes touch: the user decides with box size and position which part of
             // an edge leads on and which part is a wall, like real monitors on a desk
-            let tol = 0.25 * if matches!(side, Side::Left | Side::Right) { cw.min(rw) } else { ch.min(rh) };
-            if !ok || gap > tol || off > 0.0 {
+            if !ok || gap > TOUCH || off > 0.0 {
                 continue;
             }
             let score = gap + off;
@@ -173,6 +176,28 @@ pub fn route(
     let px = m.x + ((qx - rx) / rw * m.w as f64).floor() as i32;
     let py = m.y + ((qy - ry) / rh * m.h as f64).floor() as i32;
     Some((dev.to_string(), m.clamp((px, py))))
+}
+
+/// Devices whose boxes all stand apart from other devices' boxes: nothing is shared with them.
+/// Boxes on the very same spot are one machine's operating systems (dual boot), so they don't count.
+/// Only `known` devices (this one and the paired ones) count: an unpaired device's boxes stay in the
+/// layout but are not drawn, and an invisible box must not keep a device shared.
+pub fn apart(l: &Layout, known: &[String]) -> Vec<String> {
+    let dev = |k: &str| k.split_once('/').map_or(k, |(d, _)| d).to_string();
+    let same = |a: &[f64; 4], b: &[f64; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.5);
+    let touch = |a: &[f64; 4], b: &[f64; 4]| {
+        let ov = |a0: f64, a1: f64, b0: f64, b1: f64| a0.max(b0) < a1.min(b1);
+        let (tx, ty) = (TOUCH, TOUCH);
+        !same(a, b)
+            && ((ov(a[1], a[1] + a[3], b[1], b[1] + b[3]) && ((b[0] - a[0] - a[2]).abs() <= tx || (a[0] - b[0] - b[2]).abs() <= tx))
+                || (ov(a[0], a[0] + a[2], b[0], b[0] + b[2]) && ((b[1] - a[1] - a[3]).abs() <= ty || (a[1] - b[1] - b[3]).abs() <= ty)))
+    };
+    let rects: Vec<(String, &[f64; 4])> = l.rects.iter().map(|(k, r)| (dev(k), r)).filter(|(d, _)| known.contains(d)).collect();
+    let mut out: Vec<String> = rects.iter().map(|(d, _)| d.clone()).collect();
+    out.sort();
+    out.dedup();
+    out.retain(|d| !rects.iter().any(|(da, a)| da == d && rects.iter().any(|(db, b)| db != d && touch(a, b))));
+    out
 }
 
 /// Add canvas rects for monitors that have none (pixel size / 10, right of everything).
@@ -216,8 +241,8 @@ mod tests {
         lay.rects.insert(key("D", "DP-2"), [0.0, 108.0, 192.0, 108.0]);
         lay.rects.insert(key("D", "DP-0"), [192.0, 108.0, 192.0, 108.0]);
         lay.rects.insert(key("D", "HDMI-0"), [192.0, 0.0, 192.0, 108.0]);
-        lay.rects.insert(key("L2", "L2"), [40.0, 20.0, 140.0, 85.0]); // smaller, a small gap to DP-2 and HDMI-0
-        lay.rects.insert(key("L1", "L1"), [120.0, 230.0, 130.0, 80.0]); // under DP-2's right part and DP-0's left part
+        lay.rects.insert(key("L2", "L2"), [52.0, 23.0, 140.0, 85.0]); // smaller, touching DP-2 and HDMI-0
+        lay.rects.insert(key("L1", "L1"), [120.0, 216.0, 130.0, 80.0]); // under DP-2's right part and DP-0's left part
         (desk, l2, l1, lay)
     }
 
@@ -242,8 +267,8 @@ mod tests {
         // monitor1 bottom: laptop1 is only under its left part; the right part is a wall
         assert_eq!(route(&devs, &lay, "D", &desk[1], Side::Down, (2000, 2159)).unwrap().0, "L1");
         assert!(route(&devs, &lay, "D", &desk[1], Side::Down, (3800, 2159)).is_none());
-        // monitor3 left below laptop2's bottom edge: not touching there, a wall (no jump to a far monitor)
-        assert!(route(&devs, &lay, "D", &desk[2], Side::Left, (1920, 1070)).is_none());
+        // monitor3 left above laptop2's top edge: not touching there, a wall (no jump to a far monitor)
+        assert!(route(&devs, &lay, "D", &desk[2], Side::Left, (1920, 100)).is_none());
         // monitor3 right: nothing there -> wall
         assert!(route(&devs, &lay, "D", &desk[2], Side::Right, (3839, 500)).is_none());
         // disabled device is a wall: laptop1 is the only thing below monitor2
@@ -280,5 +305,26 @@ mod tests {
         assert_eq!((e.1, e.2), (Side::Up, (100, 1080)));
         // push up from DP-0 goes into HDMI-0 (OS-adjacent)
         assert_eq!(step(&desk, (2000, 1090), (0, -30)), Ok((2000, 1060)));
+    }
+
+    #[test]
+    fn apart_follows_touching_boxes() {
+        let mut l = Layout::default();
+        l.rects.insert("desk/A".into(), [0.0, 0.0, 192.0, 108.0]);
+        l.rects.insert("lin/eDP".into(), [192.0, 0.0, 192.0, 120.0]); // right of desk
+        l.rects.insert("win/D1".into(), [192.0, 0.0, 192.0, 120.0]); // same spot as lin: dual boot
+        l.rects.insert("far/D1".into(), [1000.0, 0.0, 192.0, 108.0]);
+        let known: Vec<String> = ["desk", "lin", "win", "far"].map(String::from).to_vec();
+        assert_eq!(apart(&l, &known), vec!["far".to_string()]);
+        // an unpaired device's box (not drawn) does not count as a neighbour
+        l.rects.insert("gone/D1".into(), [1000.0, 108.0, 192.0, 108.0]);
+        assert_eq!(apart(&l, &known), vec!["far".to_string()]);
+        l.rects.remove("gone/D1");
+        // close but no seam drawn: apart, like it looks
+        l.rects.insert("far/D1".into(), [0.0, 130.0, 192.0, 108.0]); // 22 below desk, as in the report
+        assert_eq!(apart(&l, &known), vec!["far".to_string()]);
+        // only the dual-boot pair left: on the same spot they don't share with each other
+        l.rects.retain(|k, _| k.starts_with("lin") || k.starts_with("win"));
+        assert_eq!(apart(&l, &known), vec!["lin".to_string(), "win".to_string()]);
     }
 }

@@ -5,6 +5,7 @@ use eframe::egui;
 use std::sync::Arc;
 use std::time::Duration;
 
+pub const REPO: &str = "https://github.com/HapppppyMoon/HyphaShare";
 pub const RELEASES: &str = "https://github.com/HapppppyMoon/HyphaShare/releases/latest";
 const API: &str = "https://api.github.com/repos/HapppppyMoon/HyphaShare/releases/latest";
 

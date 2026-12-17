@@ -77,6 +77,13 @@ impl Config {
             c.escape_keys = default_escape(); // a fresh config is not read through serde's defaults
             c.save();
         }
+        // boxes of unpaired devices left behind by versions before 1.4.0
+        let forgotten = c.forgotten.clone();
+        c.layout.rects.retain(|k, _| !forgotten.contains(k.split_once('/').map_or(k.as_str(), |(d, _)| d)));
+        // a list switched by hand before 1.4.0 gives way to the boxes
+        let me = hex::decode(&c.public_key).map(|pk| id_of(&pk)).unwrap_or_default();
+        let known: Vec<String> = c.trusted.keys().cloned().chain([me]).collect();
+        c.layout.disabled = crate::layout::apart(&c.layout, &known);
         c
     }
 
