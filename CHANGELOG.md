@@ -2,6 +2,11 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.4.1
+
+### Fixed
+- Moving a device's box away while the cursor was on that device left the mouse stuck until the escape keys. The cursor now comes back, and keys or buttons it held down are let go
+
 ## 1.4.0
 
 ### New

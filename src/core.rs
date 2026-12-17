@@ -93,6 +93,37 @@ impl Core {
         }
     }
 
+    /// `id` is gone or no longer shared: what it held down here is let go, and a cursor that is
+    /// over there comes back (else it stays caught on a device that ignores it, and only the escape keys help).
+    fn let_go(&mut self, id: &str) {
+        for (dev, k, key) in std::mem::take(&mut self.remote_held) {
+            if dev != id {
+                self.remote_held.insert((dev, k, key));
+            } else if key {
+                self.plat.inject(&Msg::Key { hid: k, down: false });
+            } else {
+                self.plat.inject(&Msg::Button { b: k as u8, down: false });
+            }
+        }
+        if self.focus.as_ref().is_some_and(|f| f.dev == id) {
+            self.release_remote();
+            self.focus = None;
+            self.plat.ungrab(self.home);
+        }
+    }
+
+    /// After the layout changed: let go of devices that stopped sharing with this one.
+    fn drop_unshared(&mut self) {
+        let me_off = self.sh.is_disabled(&self.sh.me);
+        let mut ids: Vec<String> = self.remote_held.iter().map(|(d, _, _)| d.clone()).collect();
+        ids.extend(self.focus.as_ref().map(|f| f.dev.clone()));
+        for id in ids {
+            if me_off || self.sh.is_disabled(&id) {
+                self.let_go(&id);
+            }
+        }
+    }
+
     fn go(&mut self, dev: String, p: (i32, i32)) {
         if self.focus.as_ref().map(|f| &f.dev) != Some(&dev) {
             self.key_logged = false;
@@ -225,27 +256,18 @@ impl Core {
                 self.net.drop_all();
                 crate::escape::acked();
             }
-            Ev::PeerDown(id) => {
-                // a device that was typing here vanished: let go of what it held down
-                for (dev, k, key) in std::mem::take(&mut self.remote_held) {
-                    if dev != id {
-                        self.remote_held.insert((dev, k, key));
-                    } else if key {
-                        self.plat.inject(&Msg::Key { hid: k, down: false });
-                    } else {
-                        self.plat.inject(&Msg::Button { b: k as u8, down: false });
-                    }
-                }
-                if self.focus.as_ref().is_some_and(|f| f.dev == id) {
-                    self.mapper.reset();
-                    self.keys.clear();
-                    self.buttons.clear();
-                    self.focus = None;
-                    self.plat.ungrab(self.home);
+            Ev::PeerDown(id) => self.let_go(&id),
+            Ev::Net(id, m) => {
+                let layout = matches!(m, Msg::Layout(_));
+                self.on_net(id, m);
+                if layout {
+                    self.drop_unshared();
                 }
             }
-            Ev::Net(id, m) => self.on_net(id, m),
-            Ev::SetLayout(l) => self.publish(l),
+            Ev::SetLayout(l) => {
+                self.publish(l);
+                self.drop_unshared();
+            }
             Ev::Forgot => {
                 let l = self.sh.cfg.lock().unwrap().layout.clone();
                 let n = l.rects.len();
@@ -253,6 +275,7 @@ impl Core {
                 self.prune(&mut kept);
                 if kept.rects.len() != n {
                     self.publish(kept);
+                    self.drop_unshared();
                 }
             }
             Ev::Tick => {
