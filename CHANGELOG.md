@@ -2,6 +2,11 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## 1.4.2
+
+### Fixed
+- Right Shift pressed on a Windows keyboard did nothing on the other device. Keys the Windows hook reports with the wrong extended flag are now looked up again from the key itself instead of dropped
+
 ## 1.4.1
 
 ### Fixed

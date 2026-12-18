@@ -89,7 +89,9 @@ fn hid_from_vk(vk: u32, scan: u32, flags: u32) -> Option<u16> {
         VK_PAUSE => Some(0x48),
         VK_NUMLOCK => Some(0x53),
         VK_SNAPSHOT => Some(0x46),
-        _ => keymap::hid_from_win(scan as u16 | if flags & LLKHF_EXTENDED != 0 { 0xE000 } else { 0 }),
+        _ => keymap::hid_from_win(scan as u16 | if flags & LLKHF_EXTENDED != 0 { 0xE000 } else { 0 })
+            // the hook marks some keys extended that are not (Right Shift); ask Windows for the real scancode
+            .or_else(|| keymap::hid_from_win(unsafe { MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX) } as u16)),
     }
 }
 
